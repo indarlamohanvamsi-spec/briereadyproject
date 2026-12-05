@@ -1,23 +1,165 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  ArrowRight,
+  BadgeCheck,
+  ClipboardList,
+  Download,
+  HelpCircle,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
+import { DemoPreview } from "@/components/demo-preview";
+import { SiteFooter, SiteHeader } from "@/components/site-header";
+import { Button } from "@/components/ui/button";
+import { COULD_NOT_VERIFY, TO_BE_CONFIRMED } from "@/lib/brief-schema";
+import { SAMPLE_PROMPTS } from "@/lib/samples";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+const DESCRIPTION =
+  "Describe your rough project idea and get a clear, realistic brief: objectives, features, requirements, steps, and honest flags for anything unverified.";
+
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "BriefReady — Turn vague ideas into clear project briefs" },
+      { name: "description", content: DESCRIPTION },
+      { property: "og:title", content: "BriefReady — Turn vague ideas into clear project briefs" },
+      { property: "og:description", content: DESCRIPTION },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
+const FEATURES = [
+  {
+    icon: ClipboardList,
+    title: "A complete brief",
+    text: "Objectives, features, target audience, requirements and step-by-step build plan, sized for your deadline.",
+  },
+  {
+    icon: BadgeCheck,
+    title: "Facts kept apart from guesses",
+    text: "What you actually said is listed as verified. Everything BriefReady filled in is listed as an assumption.",
+  },
+  {
+    icon: HelpCircle,
+    title: `"${TO_BE_CONFIRMED}" flags`,
+    text: "Missing details such as dates, data and approvals are flagged so you know what to settle first.",
+  },
+  {
+    icon: ShieldAlert,
+    title: `"${COULD_NOT_VERIFY}" flags`,
+    text: "Big claims without evidence are called out, so your pitch doesn't lean on numbers nobody can back up.",
+  },
+  {
+    icon: Sparkles,
+    title: "Clarification questions",
+    text: "A short list of the questions that would make your idea sharper, ready to discuss with your team.",
+  },
+  {
+    icon: Download,
+    title: "Copy, download, share",
+    text: "Copy the brief, download it as a file, or share its private link with teammates and mentors.",
+  },
+];
+
 function Index() {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="min-h-screen bg-background">
+      <SiteHeader />
+      <main>
+        <section className="bg-hero-wash">
+          <div className="mx-auto max-w-6xl px-4 pt-16 pb-14 text-center sm:px-6 sm:pt-24 sm:pb-20">
+            <p className="mx-auto inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-secondary-foreground shadow-soft">
+              <Sparkles className="size-3.5" /> For students and hackathon teams
+            </p>
+            <h1 className="mx-auto mt-6 max-w-3xl text-4xl leading-[1.08] font-bold text-balance sm:text-6xl">
+              Turn a vague idea into a <span className="text-brand-gradient">brief you can build</span>
+            </h1>
+            <p className="mx-auto mt-5 max-w-2xl text-base text-pretty text-muted-foreground sm:text-lg">
+              Type your project idea the way you'd say it out loud. BriefReady gives back a clear,
+              realistic plan and tells you honestly what is still unknown.
+            </p>
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <Button asChild variant="brand" size="lg" className="h-12 px-7 text-base">
+                <Link to="/app">
+                  Create a brief <ArrowRight />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="lg" className="h-12 px-7 text-base">
+                <Link to="/" hash="demo">
+                  See the demo
+                </Link>
+              </Button>
+            </div>
+            <p className="mt-4 text-sm text-muted-foreground">Free to try. No account needed.</p>
+          </div>
+        </section>
+
+        <section id="demo" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-20 sm:px-6">
+          <DemoPreview />
+        </section>
+
+        <section className="border-y border-border bg-surface">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+            <h2 className="max-w-xl text-3xl font-bold sm:text-4xl">What you get in every brief</h2>
+            <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {FEATURES.map((f) => (
+                <div key={f.title} className="rounded-2xl border border-border bg-card p-6 shadow-soft">
+                  <span className="bg-brand-gradient flex size-10 items-center justify-center rounded-xl text-primary-foreground">
+                    <f.icon className="size-5" />
+                  </span>
+                  <h3 className="mt-4 text-lg font-semibold">{f.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{f.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="samples" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-20 sm:px-6">
+          <h2 className="text-3xl font-bold sm:text-4xl">Start from a sample idea</h2>
+          <p className="mt-3 max-w-xl text-muted-foreground">
+            Pick one to open it in the workspace, then edit it or generate straight away.
+          </p>
+          <div className="mt-10 grid gap-5 md:grid-cols-3">
+            {SAMPLE_PROMPTS.map((s, i) => (
+              <Link
+                key={s.label}
+                to="/app"
+                search={{ sample: i }}
+                className="group flex flex-col rounded-2xl border border-border bg-card p-6 shadow-soft transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-glow"
+              >
+                <span className="self-start rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground">
+                  {s.tag}
+                </span>
+                <h3 className="mt-4 text-lg font-semibold">{s.label}</h3>
+                <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">“{s.idea}”</p>
+                <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
+                  Use this idea
+                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
+          <div className="bg-brand-gradient rounded-3xl px-6 py-14 text-center text-primary-foreground shadow-glow sm:px-12">
+            <h2 className="text-3xl font-bold sm:text-4xl">Your idea deserves a real plan</h2>
+            <p className="mx-auto mt-3 max-w-xl text-primary-foreground/85">
+              Get your first brief in under a minute.
+            </p>
+            <Button asChild variant="secondary" size="lg" className="mt-7 h-12 px-7 text-base">
+              <Link to="/app">
+                Create a brief <ArrowRight />
+              </Link>
+            </Button>
+          </div>
+        </section>
+      </main>
+      <SiteFooter />
     </div>
   );
 }

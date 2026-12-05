@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- AI calls use `@lovable.dev/ai-gateway` only from `src/lib/*.server.ts`, with a Gemini model: the owner asked for Gemini and keys must stay off the browser.
+- The `briefs` table has no RLS policies; read/write it only through server functions with `supabaseAdmin`, fetching by id: briefs are private-link only, never listable.
+- Brief shape, labels and markdown export live in `src/lib/brief-schema.ts`; server, UI and export all parse through `briefSchema` so model output is validated once.
+- Routes: `/` landing, `/app` workspace, `/brief/$id` saved brief.
