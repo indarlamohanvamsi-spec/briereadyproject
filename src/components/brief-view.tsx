@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   Copy,
   Download,
+  Flag,
   HelpCircle,
   Link2,
   ListChecks,
@@ -28,6 +29,7 @@ import {
   BUCKETS,
   DELIVERABLES_TITLE,
   QUESTIONS_TITLE,
+  RISKS_TITLE,
   briefToMarkdown,
   cleanBrief,
   findQuote,
@@ -374,18 +376,55 @@ export function BriefActions({
   );
 }
 
-function SourceText({ source, quote }: { source: string; quote: string | null }) {
+type Mark = { start: number; end: number; kind: "risk" | "risk-active" | "quote" };
+
+const MARK_STYLES: Record<Mark["kind"], string> = {
+  risk: "bg-transparent text-inherit underline decoration-warning decoration-wavy decoration-1 underline-offset-4",
+  "risk-active": "rounded bg-warning-soft px-0.5 font-semibold text-warning ring-2 ring-warning/50",
+  quote: "rounded bg-success-soft px-0.5 font-semibold text-success ring-2 ring-success/50",
+};
+const MARK_RANK: Record<Mark["kind"], number> = { risk: 0, "risk-active": 1, quote: 2 };
+
+/** Cuts the text into pieces so overlapping marks never nest; the strongest mark wins each piece. */
+function pieces(source: string, marks: Mark[]) {
+  const cuts = [...new Set([0, source.length, ...marks.flatMap((m) => [m.start, m.end])])].sort((x, y) => x - y);
+  return cuts.slice(0, -1).map((start, i) => {
+    const end = cuts[i + 1] ?? source.length;
+    const kind = marks
+      .filter((m) => m.start <= start && m.end >= end)
+      .sort((x, y) => MARK_RANK[y.kind] - MARK_RANK[x.kind])[0]?.kind;
+    return { start, end, kind };
+  });
+}
+
+function SourceText({
+  source,
+  quote,
+  risks,
+  activeRisk,
+}: {
+  source: string;
+  quote: string | null;
+  risks: string[];
+  activeRisk: number | null;
+}) {
   const boxRef = useRef<HTMLDivElement>(null);
-  const markRef = useRef<HTMLElement>(null);
-  const range = quote ? findQuote(source, quote) : null;
+  const marks: Mark[] = [];
+  risks.forEach((phrase, i) => {
+    const range = findQuote(source, phrase);
+    if (range) marks.push({ ...range, kind: i === activeRisk ? "risk-active" : "risk" });
+  });
+  const quoteRange = quote ? findQuote(source, quote) : null;
+  if (quoteRange) marks.push({ ...quoteRange, kind: "quote" });
+  const focus = quoteRange ?? marks.find((m) => m.kind === "risk-active") ?? null;
 
   useEffect(() => {
     const box = boxRef.current;
-    const mark = markRef.current;
+    const mark = box?.querySelector<HTMLElement>("[data-active]");
     if (!box || !mark) return;
     // Scroll only inside the box, so the page does not jump under the pointer.
     box.scrollTop = mark.offsetTop - box.clientHeight / 2;
-  }, [range?.start, range?.end]);
+  }, [focus?.start, focus?.end]);
 
   return (
     <div
@@ -393,19 +432,19 @@ function SourceText({ source, quote }: { source: string; quote: string | null })
       data-testid="client-request"
       className="relative max-h-56 overflow-y-auto rounded-xl border border-dashed border-input bg-surface p-4 whitespace-pre-wrap"
     >
-      {range ? (
-        <>
-          {source.slice(0, range.start)}
+      {pieces(source, marks).map((p) =>
+        p.kind ? (
           <mark
-            ref={markRef}
-            className="rounded bg-success-soft px-0.5 font-semibold text-success ring-2 ring-success/50"
+            key={p.start}
+            data-kind={p.kind}
+            {...(p.kind === "risk" ? {} : { "data-active": "" })}
+            className={MARK_STYLES[p.kind]}
           >
-            {source.slice(range.start, range.end)}
+            {source.slice(p.start, p.end)}
           </mark>
-          {source.slice(range.end)}
-        </>
-      ) : (
-        source
+        ) : (
+          source.slice(p.start, p.end)
+        ),
       )}
     </div>
   );
@@ -423,6 +462,7 @@ export function BriefView({
 }) {
   const [active, setActive] = useState<number | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [activeRisk, setActiveRisk] = useState<number | null>(null);
   const done = brief.deliverables.filter((d) => d.done).length;
   const activeQuote = active === null ? null : (brief.confirmed[active]?.quote ?? null);
   const buckets = Object.keys(BUCKETS) as Bucket[];
@@ -431,11 +471,16 @@ export function BriefView({
     <div className="space-y-5">
       <Section
         title="Original client request"
-        hint="Point at a Confirmed item to see the client's exact words highlighted here."
+        hint="Risky wording is underlined. Point at a Confirmed item or a risk flag to see the client's exact words highlighted."
         icon={<Mail />}
         tone="brand"
       >
-        <SourceText source={source} quote={activeQuote} />
+        <SourceText
+          source={source}
+          quote={activeQuote}
+          risks={brief.riskFlags.map((r) => r.phrase)}
+          activeRisk={activeRisk}
+        />
       </Section>
       <div className="grid gap-5 lg:grid-cols-3">
         {buckets.map((bucket) => (
@@ -452,6 +497,68 @@ export function BriefView({
           />
         ))}
       </div>
+
+      <Section
+        title={RISKS_TITLE}
+        hint="Vague or unmeasurable wording in the request. Pin each one down before you quote."
+        icon={<Flag />}
+        tone="warning"
+        count={brief.riskFlags.length}
+      >
+        {brief.riskFlags.length ? (
+          <ul className="-mx-2 grid gap-x-4 gap-y-1 md:grid-cols-2">
+            {brief.riskFlags.map((r, i) => (
+              <li
+                key={i}
+                onMouseEnter={() => setActiveRisk(i)}
+                onMouseLeave={() => setActiveRisk(null)}
+                onFocus={() => setActiveRisk(i)}
+                onBlur={() => setActiveRisk(null)}
+                className={cn(
+                  "grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1.5 rounded-lg py-1.5 pr-1 pl-2 transition-colors",
+                  activeRisk === i && "bg-warning-soft",
+                )}
+              >
+                <Flag className="mt-1.5 size-3.5 shrink-0 text-warning" />
+                <div className="min-w-0">
+                  <InlineText
+                    label={`${RISKS_TITLE} ${i + 1}`}
+                    placeholder="The vague words"
+                    className="font-semibold text-warning"
+                    value={r.phrase}
+                    autoFocus={focusKey === `riskFlags:${i}`}
+                    onChange={(phrase) =>
+                      onChange({ ...brief, riskFlags: replaceAt(brief.riskFlags, i, { ...r, phrase }) })
+                    }
+                  />
+                  <InlineText
+                    label={`${RISKS_TITLE} ${i + 1} reason`}
+                    placeholder="Why is it risky?"
+                    className="text-muted-foreground"
+                    value={r.why}
+                    onChange={(why) =>
+                      onChange({ ...brief, riskFlags: replaceAt(brief.riskFlags, i, { ...r, why }) })
+                    }
+                  />
+                </div>
+                <DeleteButton
+                  label={`Delete ${RISKS_TITLE} ${i + 1}`}
+                  onClick={() => onChange({ ...brief, riskFlags: removeAt(brief.riskFlags, i) })}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-muted-foreground">No vague or unmeasurable wording was flagged.</p>
+        )}
+        <AddButton
+          label="Add risk flag"
+          onClick={() => {
+            setFocusKey(`riskFlags:${brief.riskFlags.length}`);
+            onChange({ ...brief, riskFlags: [...brief.riskFlags, { phrase: "", why: "" }] });
+          }}
+        />
+      </Section>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Section

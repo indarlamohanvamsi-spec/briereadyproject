@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertCircle, FileText, Loader2, Sparkles, Trash2 } from "lucide-react";
+import { AlertCircle, FileText, Loader2, RotateCw, Sparkles, Trash2 } from "lucide-react";
 import { EditableBrief } from "@/components/brief-editor";
 import { SiteFooter, SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { IDEA_MAX, IDEA_MIN, type SavedBrief } from "@/lib/brief-schema";
+import { IDEA_MAX, checkRequest, type SavedBrief } from "@/lib/brief-schema";
 import { generateBriefFn } from "@/lib/briefs.functions";
 import { addRecent, readRecent, removeRecent, type RecentBrief } from "@/lib/recent-briefs";
 import { PROJECT_TYPES, SAMPLE_PROMPTS } from "@/lib/samples";
@@ -45,7 +45,9 @@ function Workspace() {
   const [timeframe, setTimeframe] = useState(initial?.timeframe ?? "");
   const [teamSize, setTeamSize] = useState(initial?.teamSize ?? "");
   const [result, setResult] = useState<SavedBrief | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [inputMessage, setInputMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const ideaRef = useRef<HTMLTextAreaElement>(null);
   const [recent, setRecent] = useState<RecentBrief[]>([]);
   const [origin, setOrigin] = useState("");
   const resultRef = useRef<HTMLDivElement>(null);
@@ -59,11 +61,13 @@ function Workspace() {
   const mutation = useMutation({
     mutationFn: generate,
     onMutate: () => {
-      setErrorMessage(null);
+      setInputMessage(null);
+      setFailure(null);
+      requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     },
     onSuccess: (res) => {
       if (!res.ok) {
-        setErrorMessage(res.error);
+        setFailure(res.error);
         return;
       }
       setResult(res.saved);
@@ -73,19 +77,25 @@ function Workspace() {
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     },
     onError: () => {
-      setErrorMessage("Something went wrong while generating your brief. Please try again.");
+      setFailure("Something went wrong while writing your brief. Your text is still here, so you can try again.");
     },
   });
 
-  const trimmed = idea.trim();
-  const tooShort = trimmed.length < IDEA_MIN;
+  const check = checkRequest(idea);
+  const tooLong = !check.ok && check.kind === "long";
+  const lastRequest = mutation.variables;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (tooShort || mutation.isPending) return;
+    if (mutation.isPending) return;
+    if (!check.ok) {
+      setInputMessage(check.message);
+      ideaRef.current?.focus();
+      return;
+    }
     mutation.mutate({
       data: {
-        idea: trimmed,
+        idea: idea.trim(),
         ...(projectType ? { projectType } : {}),
         ...(timeframe.trim() ? { timeframe: timeframe.trim() } : {}),
         ...(teamSize.trim() ? { teamSize: teamSize.trim() } : {}),
@@ -100,7 +110,7 @@ function Workspace() {
     setProjectType(s.projectType);
     setTimeframe(s.timeframe);
     setTeamSize(s.teamSize);
-    setErrorMessage(null);
+    setInputMessage(null);
   }
 
   return (
@@ -125,16 +135,28 @@ function Workspace() {
             <Textarea
               id="idea"
               value={idea}
-              onChange={(e) => setIdea(e.target.value)}
-              maxLength={IDEA_MAX}
+              ref={ideaRef}
+              onChange={(e) => {
+                setIdea(e.target.value);
+                setInputMessage(null);
+              }}
+              aria-invalid={tooLong || inputMessage !== null}
               rows={9}
               placeholder="e.g. Hi, we need a website for our bakery. Something modern, maybe with online orders..."
               className="mt-2 resize-y text-base"
             />
-            <div className="mt-1.5 flex justify-between text-xs text-muted-foreground">
-              <span>{tooShort ? `Write at least ${IDEA_MIN} characters.` : "Looks good."}</span>
+            <div className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground">
               <span>
-                {idea.length}/{IDEA_MAX}
+                {check.ok
+                  ? "Looks good."
+                  : check.kind === "long"
+                    ? "Too long. Trim it down to the parts about the project."
+                    : check.kind === "short"
+                      ? "Keep going, a few more words and we can start."
+                      : "Paste the message exactly as the client sent it."}
+              </span>
+              <span className={cn("shrink-0", tooLong && "font-semibold text-destructive")}>
+                {idea.trim().length.toLocaleString("en-US")}/{IDEA_MAX.toLocaleString("en-US")}
               </span>
             </div>
 
@@ -207,13 +229,13 @@ function Workspace() {
               </div>
             </div>
 
-            {errorMessage ? (
+            {inputMessage ? (
               <div
                 role="alert"
-                className="mt-5 flex gap-2.5 rounded-xl border border-destructive/30 bg-danger-soft p-3.5 text-sm text-destructive"
+                className="mt-5 flex gap-2.5 rounded-xl border border-warning/40 bg-warning-soft p-3.5 text-sm text-warning"
               >
                 <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                <span>{errorMessage}</span>
+                <span>{inputMessage}</span>
               </div>
             ) : null}
 
@@ -222,7 +244,7 @@ function Workspace() {
                 type="submit"
                 variant="brand"
                 size="lg"
-                disabled={tooShort || mutation.isPending}
+                disabled={mutation.isPending}
                 className="h-12 px-7 text-base"
               >
                 {mutation.isPending ? (
@@ -244,7 +266,7 @@ function Workspace() {
                   setProjectType("");
                   setTimeframe("");
                   setTeamSize("");
-                  setErrorMessage(null);
+                  setInputMessage(null);
                 }}
               >
                 Clear
@@ -295,13 +317,31 @@ function Workspace() {
               <Loader2 className="mx-auto size-7 animate-spin text-primary" />
               <p className="mt-3 font-semibold">Reading the client's request…</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Sorting what's confirmed, unclear and missing. This usually takes 10 to 30 seconds.
+                Sorting what's confirmed, unclear and missing, and flagging risky wording. This usually takes
+                10 to 30 seconds.
               </p>
               <div className="mx-auto mt-6 max-w-xl space-y-3">
                 <div className="h-3 animate-pulse rounded-full bg-muted" />
                 <div className="h-3 w-5/6 animate-pulse rounded-full bg-muted" />
                 <div className="h-3 w-2/3 animate-pulse rounded-full bg-muted" />
               </div>
+            </div>
+          ) : failure ? (
+            <div
+              role="alert"
+              className="mt-8 rounded-2xl border border-destructive/30 bg-danger-soft p-6 text-center shadow-soft"
+            >
+              <AlertCircle className="mx-auto size-7 text-destructive" />
+              <p className="mt-3 font-semibold">We couldn't write your brief this time</p>
+              <p className="mx-auto mt-1 max-w-xl text-sm text-muted-foreground">{failure}</p>
+              <Button
+                variant="brand"
+                className="mt-4"
+                disabled={!lastRequest}
+                onClick={() => lastRequest && mutation.mutate(lastRequest)}
+              >
+                <RotateCw /> Retry
+              </Button>
             </div>
           ) : result ? (
             <div className="mt-8">

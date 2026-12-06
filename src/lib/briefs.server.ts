@@ -23,6 +23,7 @@ Sort everything into three buckets. This is the most important part:
 - Something belongs in exactly one bucket. If it was mentioned but is vague, it is "unclear", not "missing" and not "confirmed".
 
 Then add:
+- "riskFlags": every vague or unmeasurable word or claim in the request that could cause a dispute later, such as "soon", "modern", "simple", "increase sales a lot", "user friendly", "budget is flexible". "phrase" is the exact words copied character for character from the request, as short as possible (usually 1 to 5 words). "why" says in one sentence why it cannot be measured and what number, date or example would pin it down. These may overlap with "unclear" items. Use an empty list if there are none.
 - "deliverables": a checklist of 4 to 8 concrete things to hand over to the client, based only on what they asked for. If a deliverable depends on something unclear, say so in brackets, for example "Online ordering (only if the client confirms)". Always set "done" to false.
 - "questions": the 4 to 7 most useful questions to ask the client, covering the unclear and missing items, worded so they can be sent as they are.
 
@@ -35,6 +36,7 @@ Return JSON only, with exactly this shape:
   "confirmed": [{ "item": string, "quote": string }],
   "unclear": [{ "item": string, "reason": string }],
   "missing": [{ "item": string, "reason": string }],
+  "riskFlags": [{ "phrase": string, "why": string }],
   "deliverables": [{ "text": string, "done": false }],
   "questions": string[]
 }`;

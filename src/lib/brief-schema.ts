@@ -7,6 +7,7 @@ const notes = z.array(z.object({ item: text, reason: text.default("") })).defaul
 export const BUCKETS = { confirmed: "Confirmed", unclear: "Unclear", missing: "Missing" } as const;
 export const DELIVERABLES_TITLE = "Deliverables checklist";
 export const QUESTIONS_TITLE = "Questions to ask the client";
+export const RISKS_TITLE = "Risk flags";
 
 const rec = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
@@ -48,6 +49,7 @@ export const briefSchema = z.preprocess(
     confirmed: z.array(confirmedItem).default([]),
     unclear: notes,
     missing: notes,
+    riskFlags: z.array(z.object({ phrase: text, why: text.default("") })).default([]),
     deliverables: z.array(z.object({ text, done: z.boolean().catch(false) })).default([]),
     questions: list,
   }),
@@ -64,6 +66,7 @@ export function cleanBrief(brief: Brief): Brief {
     confirmed: brief.confirmed.filter((c) => c.item.trim()),
     unclear: brief.unclear.filter((u) => u.item.trim()),
     missing: brief.missing.filter((m) => m.item.trim()),
+    riskFlags: brief.riskFlags.filter((r) => r.phrase.trim()),
     deliverables: brief.deliverables.filter((d) => d.text.trim()),
     questions: keep(brief.questions),
   };
@@ -142,6 +145,36 @@ export type UpdateResult = { ok: true; brief: Brief } | { ok: false; error: stri
 export const IDEA_MIN = 15;
 export const IDEA_MAX = 5000;
 
+export type RequestCheck = { ok: true } | { ok: false; kind: "empty" | "short" | "long"; message: string };
+
+/** Friendly check of the pasted client request before it is sent for a brief. */
+export function checkRequest(value: string): RequestCheck {
+  const length = value.trim().length;
+  if (length === 0) {
+    return {
+      ok: false,
+      kind: "empty",
+      message: "Nothing to read yet. Paste your client's email or message above, or try one of the samples.",
+    };
+  }
+  if (length < IDEA_MIN) {
+    return {
+      ok: false,
+      kind: "short",
+      message: `That's a bit short to build a brief from. Paste the client's full message, at least ${IDEA_MIN} characters.`,
+    };
+  }
+  if (length > IDEA_MAX) {
+    const over = (length - IDEA_MAX).toLocaleString("en-US");
+    return {
+      ok: false,
+      kind: "long",
+      message: `That's a lot of text: ${over} characters over the ${IDEA_MAX.toLocaleString("en-US")} limit. Keep the parts about the project and trim signatures, greetings or older replies.`,
+    };
+  }
+  return { ok: true };
+}
+
 export const ideaInputSchema = z.object({
   idea: z.string().trim().min(IDEA_MIN).max(IDEA_MAX),
   projectType: z.string().trim().max(60).optional(),
@@ -176,6 +209,11 @@ export function briefToMarkdown(brief: Brief, idea?: string): string {
   parts.push(`## ${BUCKETS.confirmed}`, bullets(brief.confirmed.map((c) => (c.quote ? `${c.item} (client wrote: "${c.quote}")` : c.item))), "");
   parts.push(`## ${BUCKETS.unclear}`, bullets(brief.unclear.map(noteLine)), "");
   parts.push(`## ${BUCKETS.missing}`, bullets(brief.missing.map(noteLine)), "");
+  parts.push(
+    `## ${RISKS_TITLE}`,
+    bullets(brief.riskFlags.map((r) => (r.why ? `"${r.phrase}": ${r.why}` : `"${r.phrase}"`))),
+    "",
+  );
   parts.push(
     `## ${DELIVERABLES_TITLE}`,
     brief.deliverables.length

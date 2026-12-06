@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   briefSchema,
+  IDEA_MAX,
   briefToMarkdown,
+  checkRequest,
   cleanBrief,
   findQuote,
   moveItem,
@@ -153,5 +155,46 @@ describe("copying client questions", () => {
   it("gives a numbered list and skips blank questions", () => {
     const text = questionsToText({ ...brief, questions: ["When do you need it?", "  ", "Who approves?"] });
     expect(text).toBe("1. When do you need it?\n2. Who approves?");
+  });
+});
+
+describe("risk flags", () => {
+  const flagged = briefSchema.parse({
+    title: "Bakery website",
+    riskFlags: [{ phrase: "soon", why: "No date given" }, { phrase: "  ", why: "" }],
+  });
+
+  it("exports risk flags in their own section and drops blank ones", () => {
+    const md = briefToMarkdown(cleanBrief(flagged));
+    const risks = md.slice(md.indexOf("## Risk flags"), md.indexOf("## Deliverables checklist"));
+    expect(risks.trim().split("\n")).toEqual(["## Risk flags", '- "soon": No date given']);
+  });
+
+  it("opens briefs saved before risk flags existed", () => {
+    expect(brief.riskFlags).toEqual([]);
+  });
+});
+
+describe("checking the pasted request", () => {
+  const kind = (value: string) => {
+    const res = checkRequest(value);
+    return res.ok ? "ok" : res.kind;
+  };
+
+  it("tells empty, very short and very long input apart", () => {
+    expect(kind("   ")).toBe("empty");
+    expect(kind("Need a site")).toBe("short");
+    expect(kind("x".repeat(IDEA_MAX + 1))).toBe("long");
+    expect(kind("Hi, we need a website for our bakery.")).toBe("ok");
+    expect(kind("x".repeat(IDEA_MAX))).toBe("ok");
+  });
+
+  it("gives each problem its own message", () => {
+    const messages = ["", "Need a site", "x".repeat(IDEA_MAX + 250)].map((v) => {
+      const res = checkRequest(v);
+      return res.ok ? "" : res.message;
+    });
+    expect(new Set(messages).size).toBe(3);
+    expect(messages[2]).toContain("250 characters over");
   });
 });
