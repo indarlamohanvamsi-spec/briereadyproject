@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   BadgeCheck,
   Copy,
   Download,
@@ -9,17 +10,31 @@ import {
   ListChecks,
   Mail,
   MessageCircleQuestion,
+  MessagesSquare,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   BUCKETS,
   DELIVERABLES_TITLE,
   QUESTIONS_TITLE,
   briefToMarkdown,
+  cleanBrief,
   findQuote,
+  moveItem,
+  questionsToText,
   type Brief,
+  type Bucket,
 } from "@/lib/brief-schema";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +46,48 @@ export const TONES: Record<Tone, { card: string; chip: string; dot: string }> = 
   danger: { card: "border-destructive/35", chip: "bg-danger-soft text-destructive", dot: "bg-destructive" },
   brand: { card: "border-border", chip: "bg-secondary text-secondary-foreground", dot: "bg-primary/60" },
 };
+
+const replaceAt = <T,>(arr: T[], i: number, value: T) => arr.map((x, j) => (j === i ? value : x));
+const removeAt = <T,>(arr: T[], i: number) => arr.filter((_, j) => j !== i);
+
+const FIELD = "min-w-0 rounded-md border border-transparent px-1.5 py-0.5 [grid-area:1/1]";
+
+/** Text that reads like plain text and becomes a field when clicked; it grows with what is typed. */
+export function InlineText({
+  value,
+  onChange,
+  label,
+  placeholder,
+  className,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  placeholder?: string;
+  className?: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className={cn("grid min-w-0", className)}>
+      <span aria-hidden className={cn(FIELD, "invisible break-words whitespace-pre-wrap")}>
+        {(value || placeholder || "") + " "}
+      </span>
+      <textarea
+        aria-label={label}
+        value={value}
+        rows={1}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        onChange={(e) => onChange(e.target.value)}
+        className={cn(
+          FIELD,
+          "w-full resize-none overflow-hidden bg-transparent outline-hidden transition-colors placeholder:font-normal placeholder:text-muted-foreground/70 placeholder:not-italic hover:border-input focus:border-ring focus:bg-background",
+        )}
+      />
+    </div>
+  );
+}
 
 function Section({
   title,
@@ -68,28 +125,186 @@ function Section({
   );
 }
 
-function Notes({
-  items,
-  tone,
-  empty,
-}: {
-  items: { item: string; reason: string }[];
-  tone: Tone;
-  empty: string;
-}) {
-  if (!items.length) return <p className="text-muted-foreground">{empty}</p>;
+function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <ul className="space-y-3">
-      {items.map((n, i) => (
-        <li key={i} className="flex gap-2.5">
-          <span className={cn("mt-2 size-1.5 shrink-0 rounded-full", TONES[tone].dot)} />
-          <div className="min-w-0">
-            <p className="font-medium">{n.item}</p>
-            {n.reason ? <p className="text-muted-foreground">{n.reason}</p> : null}
-          </div>
-        </li>
-      ))}
-    </ul>
+    <Button type="button" variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={onClick}>
+      <Plus /> {label}
+    </Button>
+  );
+}
+
+function DeleteButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={label} onClick={onClick}>
+      <Trash2 className="text-muted-foreground" />
+    </Button>
+  );
+}
+
+function MoveMenu({ label, from, onMove }: { label: string; from: Bucket; onMove: (to: Bucket) => void }) {
+  const targets = (Object.keys(BUCKETS) as Bucket[]).filter((b) => b !== from);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={label}>
+          <ArrowRightLeft className="text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>Move to</DropdownMenuLabel>
+        {targets.map((to) => (
+          <DropdownMenuItem key={to} onSelect={() => onMove(to)}>
+            {BUCKETS[to]}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const BUCKET_UI: Record<
+  Bucket,
+  { tone: Tone; icon: ReactNode; hint: string; empty: string; detail: string; detailHint: string }
+> = {
+  confirmed: {
+    tone: "success",
+    icon: <BadgeCheck />,
+    hint: "Things the client clearly stated, with their exact words.",
+    empty: "Nothing was stated clearly enough to count as confirmed.",
+    detail: "quote",
+    detailHint: "Paste the client's exact words",
+  },
+  unclear: {
+    tone: "warning",
+    icon: <HelpCircle />,
+    hint: "Mentioned, but vague or contradictory.",
+    empty: "Nothing unclear was found.",
+    detail: "note",
+    detailHint: "Why is it unclear?",
+  },
+  missing: {
+    tone: "danger",
+    icon: <AlertTriangle />,
+    hint: "Important things the client did not mention.",
+    empty: "Nothing important is missing.",
+    detail: "note",
+    detailHint: "Why does it matter?",
+  },
+};
+
+function BucketSection({
+  bucket,
+  brief,
+  source,
+  onChange,
+  active,
+  onActive,
+  focusKey,
+  onFocusKey,
+}: {
+  bucket: Bucket;
+  brief: Brief;
+  source: string;
+  onChange: (brief: Brief) => void;
+  active: number | null;
+  onActive: (index: number | null) => void;
+  focusKey: string | null;
+  onFocusKey: (key: string) => void;
+}) {
+  const ui = BUCKET_UI[bucket];
+  const title = BUCKETS[bucket];
+  const rows =
+    bucket === "confirmed"
+      ? brief.confirmed.map((c) => ({ item: c.item, detail: c.quote }))
+      : brief[bucket].map((n) => ({ item: n.item, detail: n.reason }));
+
+  function edit(i: number, patch: { item?: string; detail?: string }) {
+    const row = rows[i];
+    if (!row) return;
+    const next = { ...row, ...patch };
+    if (bucket === "confirmed") {
+      onChange({ ...brief, confirmed: replaceAt(brief.confirmed, i, { item: next.item, quote: next.detail }) });
+    } else {
+      onChange({ ...brief, [bucket]: replaceAt(brief[bucket], i, { item: next.item, reason: next.detail }) });
+    }
+  }
+
+  function add() {
+    onFocusKey(`${bucket}:${rows.length}`);
+    if (bucket === "confirmed") onChange({ ...brief, confirmed: [...brief.confirmed, { item: "", quote: "" }] });
+    else onChange({ ...brief, [bucket]: [...brief[bucket], { item: "", reason: "" }] });
+  }
+
+  const hover = bucket === "confirmed";
+
+  return (
+    <Section title={title} hint={ui.hint} icon={ui.icon} tone={ui.tone} count={rows.length}>
+      {rows.length ? (
+        <ul className="-mx-2 space-y-1">
+          {rows.map((row, i) => {
+            const quoteMissing = hover && row.detail.trim() !== "" && !findQuote(source, row.detail);
+            return (
+              <li
+                key={i}
+                {...(hover
+                  ? {
+                      onMouseEnter: () => onActive(i),
+                      onMouseLeave: () => onActive(null),
+                      onFocus: () => onActive(i),
+                      onBlur: () => onActive(null),
+                    }
+                  : {})}
+                className={cn(
+                  "grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1.5 rounded-lg py-1.5 pr-1 pl-2 transition-colors",
+                  hover && active === i && "bg-success-soft",
+                )}
+              >
+                <span className={cn("mt-2.5 size-1.5 shrink-0 rounded-full", TONES[ui.tone].dot)} />
+                <div className="min-w-0">
+                  <InlineText
+                    label={`${title} ${i + 1}`}
+                    placeholder="Describe the item"
+                    className="font-medium"
+                    value={row.item}
+                    autoFocus={focusKey === `${bucket}:${i}`}
+                    onChange={(item) => edit(i, { item })}
+                  />
+                  <InlineText
+                    label={`${title} ${i + 1} ${ui.detail}`}
+                    placeholder={ui.detailHint}
+                    className={cn(
+                      "text-muted-foreground",
+                      hover && "mt-0.5 ml-1.5 border-l-2 border-success/50 italic",
+                    )}
+                    value={row.detail}
+                    onChange={(detail) => edit(i, { detail })}
+                  />
+                  {quoteMissing ? (
+                    <p className="mt-1 ml-1.5 text-xs font-medium text-warning">
+                      These words are not in the client's message.
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0">
+                  <MoveMenu
+                    label={`Move ${title} ${i + 1}`}
+                    from={bucket}
+                    onMove={(to) => onChange(moveItem(brief, bucket, i, to))}
+                  />
+                  <DeleteButton
+                    label={`Delete ${title} ${i + 1}`}
+                    onClick={() => onChange({ ...brief, [bucket]: removeAt<unknown>(brief[bucket], i) })}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-muted-foreground">{ui.empty}</p>
+      )}
+      <AddButton label="Add item" onClick={add} />
+    </Section>
   );
 }
 
@@ -102,7 +317,7 @@ export function BriefActions({
   idea?: string;
   shareUrl?: string;
 }) {
-  const markdown = () => briefToMarkdown(brief, idea);
+  const markdown = () => briefToMarkdown(cleanBrief(brief), idea);
 
   async function copyText(value: string, message: string) {
     try {
@@ -111,6 +326,15 @@ export function BriefActions({
     } catch {
       toast.error("Copying isn't available in this browser. Use Download instead.");
     }
+  }
+
+  function copyQuestions() {
+    const text = questionsToText(brief);
+    if (!text) {
+      toast.error("There are no client questions to copy yet.");
+      return;
+    }
+    void copyText(text, "Client questions copied");
   }
 
   function download() {
@@ -132,11 +356,14 @@ export function BriefActions({
 
   return (
     <div className="flex flex-wrap gap-2">
-      <Button variant="outline" onClick={() => copyText(markdown(), "Brief copied")}>
+      <Button variant="brand" onClick={() => copyText(markdown(), "Brief copied")}>
         <Copy /> Copy brief
       </Button>
       <Button variant="outline" onClick={download}>
-        <Download /> Download
+        <Download /> Download as Markdown
+      </Button>
+      <Button variant="outline" onClick={copyQuestions}>
+        <MessagesSquare /> Copy client questions
       </Button>
       {shareUrl ? (
         <Button variant="outline" onClick={() => copyText(shareUrl, "Link copied")}>
@@ -184,18 +411,22 @@ function SourceText({ source, quote }: { source: string; quote: string | null })
   );
 }
 
+/** The brief itself: every item can be edited, deleted, added or moved right where it is shown. */
 export function BriefView({
   brief,
   source,
-  onToggleDeliverable,
+  onChange,
 }: {
   brief: Brief;
   source: string;
-  onToggleDeliverable?: (index: number) => void;
+  onChange: (brief: Brief) => void;
 }) {
   const [active, setActive] = useState<number | null>(null);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   const done = brief.deliverables.filter((d) => d.done).length;
   const activeQuote = active === null ? null : (brief.confirmed[active]?.quote ?? null);
+  const buckets = Object.keys(BUCKETS) as Bucket[];
+
   return (
     <div className="space-y-5">
       <Section
@@ -207,62 +438,19 @@ export function BriefView({
         <SourceText source={source} quote={activeQuote} />
       </Section>
       <div className="grid gap-5 lg:grid-cols-3">
-        <Section
-          title={BUCKETS.confirmed}
-          hint="Things the client clearly stated, with their exact words."
-          icon={<BadgeCheck />}
-          tone="success"
-          count={brief.confirmed.length}
-        >
-          {brief.confirmed.length ? (
-            <ul className="-mx-2 space-y-1">
-              {brief.confirmed.map((c, i) => (
-                <li
-                  key={i}
-                  tabIndex={0}
-                  onMouseEnter={() => setActive(i)}
-                  onMouseLeave={() => setActive((a) => (a === i ? null : a))}
-                  onFocus={() => setActive(i)}
-                  onBlur={() => setActive((a) => (a === i ? null : a))}
-                  className={cn(
-                    "flex gap-2.5 rounded-lg px-2 py-1.5 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-success/50",
-                    active === i && "bg-success-soft",
-                  )}
-                >
-                  <span className={cn("mt-2 size-1.5 shrink-0 rounded-full", TONES.success.dot)} />
-                  <div className="min-w-0">
-                    <p className="font-medium">{c.item}</p>
-                    {c.quote ? (
-                      <blockquote className="mt-1 border-l-2 border-success/50 pl-2 text-muted-foreground italic">
-                        “{c.quote}”
-                      </blockquote>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground">Nothing was stated clearly enough to count as confirmed.</p>
-          )}
-        </Section>
-        <Section
-          title={BUCKETS.unclear}
-          hint="Mentioned, but vague or contradictory."
-          icon={<HelpCircle />}
-          tone="warning"
-          count={brief.unclear.length}
-        >
-          <Notes items={brief.unclear} tone="warning" empty="Nothing unclear was found." />
-        </Section>
-        <Section
-          title={BUCKETS.missing}
-          hint="Important things the client did not mention."
-          icon={<AlertTriangle />}
-          tone="danger"
-          count={brief.missing.length}
-        >
-          <Notes items={brief.missing} tone="danger" empty="Nothing important is missing." />
-        </Section>
+        {buckets.map((bucket) => (
+          <BucketSection
+            key={bucket}
+            bucket={bucket}
+            brief={brief}
+            source={source}
+            onChange={onChange}
+            active={active}
+            onActive={setActive}
+            focusKey={focusKey}
+            onFocusKey={setFocusKey}
+          />
+        ))}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -278,26 +466,47 @@ export function BriefView({
           count={brief.deliverables.length}
         >
           {brief.deliverables.length ? (
-            <ul className="space-y-2.5">
+            <ul className="-mx-1 space-y-1">
               {brief.deliverables.map((d, i) => (
-                <li key={i}>
-                  <label className="flex cursor-pointer items-start gap-2.5">
-                    <Checkbox
-                      className="mt-0.5"
-                      checked={d.done}
-                      disabled={!onToggleDeliverable}
-                      onCheckedChange={() => onToggleDeliverable?.(i)}
-                    />
-                    <span className={cn("min-w-0", d.done && "text-muted-foreground line-through")}>
-                      {d.text}
-                    </span>
-                  </label>
+                <li key={i} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1.5 pl-1">
+                  <Checkbox
+                    className="mt-1"
+                    aria-label={`${DELIVERABLES_TITLE} ${i + 1} done`}
+                    checked={d.done}
+                    onCheckedChange={(checked) =>
+                      onChange({
+                        ...brief,
+                        deliverables: replaceAt(brief.deliverables, i, { ...d, done: checked === true }),
+                      })
+                    }
+                  />
+                  <InlineText
+                    label={`${DELIVERABLES_TITLE} ${i + 1}`}
+                    placeholder="Describe the deliverable"
+                    className={cn(d.done && "text-muted-foreground line-through")}
+                    value={d.text}
+                    autoFocus={focusKey === `deliverables:${i}`}
+                    onChange={(text) =>
+                      onChange({ ...brief, deliverables: replaceAt(brief.deliverables, i, { ...d, text }) })
+                    }
+                  />
+                  <DeleteButton
+                    label={`Delete ${DELIVERABLES_TITLE} ${i + 1}`}
+                    onClick={() => onChange({ ...brief, deliverables: removeAt(brief.deliverables, i) })}
+                  />
                 </li>
               ))}
             </ul>
           ) : (
             <p className="text-muted-foreground">No deliverables listed.</p>
           )}
+          <AddButton
+            label="Add deliverable"
+            onClick={() => {
+              setFocusKey(`deliverables:${brief.deliverables.length}`);
+              onChange({ ...brief, deliverables: [...brief.deliverables, { text: "", done: false }] });
+            }}
+          />
         </Section>
         <Section
           title={QUESTIONS_TITLE}
@@ -307,14 +516,34 @@ export function BriefView({
           count={brief.questions.length}
         >
           {brief.questions.length ? (
-            <ol className="list-decimal space-y-2 pl-5 marker:font-semibold marker:text-primary">
+            <ol className="-mx-1 space-y-1">
               {brief.questions.map((q, i) => (
-                <li key={i}>{q}</li>
+                <li key={i} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1.5 pl-1">
+                  <span className="mt-0.5 w-5 text-right font-semibold text-primary">{i + 1}.</span>
+                  <InlineText
+                    label={`${QUESTIONS_TITLE} ${i + 1}`}
+                    placeholder="Write the question"
+                    value={q}
+                    autoFocus={focusKey === `questions:${i}`}
+                    onChange={(value) => onChange({ ...brief, questions: replaceAt(brief.questions, i, value) })}
+                  />
+                  <DeleteButton
+                    label={`Delete ${QUESTIONS_TITLE} ${i + 1}`}
+                    onClick={() => onChange({ ...brief, questions: removeAt(brief.questions, i) })}
+                  />
+                </li>
               ))}
             </ol>
           ) : (
             <p className="text-muted-foreground">No open questions.</p>
           )}
+          <AddButton
+            label="Add question"
+            onClick={() => {
+              setFocusKey(`questions:${brief.questions.length}`);
+              onChange({ ...brief, questions: [...brief.questions, ""] });
+            }}
+          />
         </Section>
       </div>
     </div>

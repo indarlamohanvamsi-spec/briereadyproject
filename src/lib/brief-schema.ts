@@ -92,6 +92,44 @@ export function verifyConfirmed(brief: Brief, source: string): Brief {
   return moved.length ? { ...brief, confirmed, unclear: [...brief.unclear, ...moved] } : brief;
 }
 
+export type Bucket = keyof typeof BUCKETS;
+
+const QUOTE_NOTE = /^Client wrote: "([\s\S]*)"$/;
+
+/**
+ * Moves one item between Confirmed, Unclear and Missing, adding it to the end of the new bucket.
+ * A Confirmed quote is kept as the note so it survives the move and comes back with the item.
+ */
+export function moveItem(brief: Brief, from: Bucket, index: number, to: Bucket): Brief {
+  const row = brief[from][index];
+  if (!row || from === to) return brief;
+  const note = "quote" in row ? (row.quote ? `Client wrote: "${row.quote}"` : "") : row.reason;
+  const without = <T,>(items: T[], bucket: Bucket) =>
+    bucket === from ? items.filter((_, i) => i !== index) : items;
+  const next: Brief = {
+    ...brief,
+    confirmed: without(brief.confirmed, "confirmed"),
+    unclear: without(brief.unclear, "unclear"),
+    missing: without(brief.missing, "missing"),
+  };
+  if (to === "confirmed") {
+    const quote = "quote" in row ? row.quote : (QUOTE_NOTE.exec(row.reason)?.[1] ?? "");
+    next.confirmed = [...next.confirmed, { item: row.item, quote }];
+  } else {
+    next[to] = [...next[to], { item: row.item, reason: note }];
+  }
+  return next;
+}
+
+/** The client questions as a numbered list, ready to paste into an email or message. */
+export function questionsToText(brief: Brief): string {
+  return brief.questions
+    .map((q) => q.trim())
+    .filter(Boolean)
+    .map((q, i) => `${i + 1}. ${q}`)
+    .join("\n");
+}
+
 const BRIEF_MAX_CHARS = 60000;
 
 export const briefUpdateSchema = z.object({

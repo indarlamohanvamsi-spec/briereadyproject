@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { briefSchema, briefToMarkdown, cleanBrief, findQuote, verifyConfirmed } from "@/lib/brief-schema";
+import {
+  briefSchema,
+  briefToMarkdown,
+  cleanBrief,
+  findQuote,
+  moveItem,
+  questionsToText,
+  verifyConfirmed,
+} from "@/lib/brief-schema";
 
 const brief = briefSchema.parse({
   title: "Bakery website",
@@ -109,5 +117,41 @@ describe("confirmed quotes", () => {
       "Something modern,\nmaybe with online orders",
     );
     expect(findQuote(source, "a mobile app")).toBeNull();
+  });
+});
+
+describe("moving items between buckets", () => {
+  it("moves an Unclear item to Missing and keeps its note", () => {
+    const next = moveItem(brief, "unclear", 0, "missing");
+    expect(next.unclear).toEqual([]);
+    expect(next.missing).toEqual([
+      { item: "Budget", reason: "No amount given" },
+      { item: "Online orders", reason: "Client only said maybe" },
+    ]);
+    expect(next.confirmed).toEqual(brief.confirmed);
+  });
+
+  it("moves a Missing item to Confirmed with an empty quote", () => {
+    const next = moveItem(brief, "missing", 0, "confirmed");
+    expect(next.missing).toEqual([]);
+    expect(next.confirmed[1]).toEqual({ item: "Budget", quote: "" });
+  });
+
+  it("keeps the client's quote when a Confirmed item moves out and back", () => {
+    const out = moveItem(brief, "confirmed", 0, "unclear");
+    expect(out.confirmed).toEqual([]);
+    expect(out.unclear[1]).toEqual({
+      item: "The client runs a bakery",
+      reason: 'Client wrote: "website for our bakery"',
+    });
+    const back = moveItem(out, "unclear", 1, "confirmed");
+    expect(back.confirmed).toEqual(brief.confirmed);
+  });
+});
+
+describe("copying client questions", () => {
+  it("gives a numbered list and skips blank questions", () => {
+    const text = questionsToText({ ...brief, questions: ["When do you need it?", "  ", "Who approves?"] });
+    expect(text).toBe("1. When do you need it?\n2. Who approves?");
   });
 });
