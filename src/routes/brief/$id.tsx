@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -8,7 +8,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { BriefActions, BriefView } from "@/components/brief-view";
+import { EditableBrief } from "@/components/brief-editor";
 import { SiteFooter, SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { getBriefFn } from "@/lib/briefs.functions";
@@ -96,6 +96,7 @@ function BriefError({ reset }: ErrorComponentProps) {
 function BriefPage() {
   const { id } = Route.useParams();
   const { data: saved } = useSuspenseQuery(briefQuery(id));
+  const queryClient = useQueryClient();
   const [shareUrl, setShareUrl] = useState<string>();
   useEffect(() => {
     setShareUrl(window.location.href);
@@ -111,31 +112,36 @@ function BriefPage() {
       >
         <ArrowLeft className="size-4" /> Back to workspace
       </Link>
-      <div className="mt-4 mb-5 rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-7">
-        <p className="text-xs font-semibold tracking-wide text-primary uppercase">Project brief</p>
-        <h1 className="mt-1 text-3xl font-bold sm:text-4xl">{saved.brief.title}</h1>
-        {meta.length ? (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {meta.map((m) => (
-              <span
-                key={m}
-                className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground"
-              >
-                {m}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <p className="mt-3 max-w-3xl text-muted-foreground">{saved.brief.summary}</p>
-        <details className="mt-4 rounded-xl border border-border bg-surface p-3.5 text-sm">
-          <summary className="cursor-pointer font-medium">Original idea</summary>
-          <p className="mt-2 whitespace-pre-wrap text-muted-foreground">{saved.idea}</p>
-        </details>
-        <div className="mt-5">
-          <BriefActions brief={saved.brief} idea={saved.idea} {...(shareUrl ? { shareUrl } : {})} />
-        </div>
+      <div className="mt-4">
+        <EditableBrief
+          key={saved.id}
+          saved={saved}
+          label="Project brief"
+          heading="h1"
+          {...(shareUrl ? { shareUrl } : {})}
+          onSaved={(brief) => queryClient.setQueryData(briefQuery(id).queryKey, { ...saved, brief })}
+          meta={
+            meta.length ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {meta.map((m) => (
+                  <span
+                    key={m}
+                    className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground"
+                  >
+                    {m}
+                  </span>
+                ))}
+              </div>
+            ) : null
+          }
+          extra={
+            <details className="mt-4 rounded-xl border border-border bg-surface p-3.5 text-sm">
+              <summary className="cursor-pointer font-medium">Original client request</summary>
+              <p className="mt-2 whitespace-pre-wrap text-muted-foreground">{saved.idea}</p>
+            </details>
+          }
+        />
       </div>
-      <BriefView brief={saved.brief} />
     </Shell>
   );
 }

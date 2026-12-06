@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertCircle, FileText, Loader2, Sparkles, Trash2 } from "lucide-react";
-import { BriefActions, BriefView } from "@/components/brief-view";
+import { EditableBrief } from "@/components/brief-editor";
 import { SiteFooter, SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ import { PROJECT_TYPES, SAMPLE_PROMPTS } from "@/lib/samples";
 import { cn } from "@/lib/utils";
 
 const DESCRIPTION =
-  "Describe your project idea and generate a structured, realistic brief with clear flags for anything unverified.";
+  "Paste a client's project request and generate a structured, editable brief with clear flags for anything unverified.";
 
 export const Route = createFileRoute("/app")({
   validateSearch: (search: Record<string, unknown>): { sample?: number } => {
@@ -110,7 +110,7 @@ function Workspace() {
         <div className="mb-8">
           <h1 className="text-3xl font-bold sm:text-4xl">Workspace</h1>
           <p className="mt-2 text-muted-foreground">
-            Describe your idea in your own words. Rough is fine.
+            Paste your client's email or message exactly as they sent it. Messy is fine.
           </p>
         </div>
 
@@ -120,15 +120,15 @@ function Workspace() {
             className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-7"
           >
             <Label htmlFor="idea" className="text-base font-semibold">
-              Your project idea
+              Client's project request
             </Label>
             <Textarea
               id="idea"
               value={idea}
               onChange={(e) => setIdea(e.target.value)}
               maxLength={IDEA_MAX}
-              rows={7}
-              placeholder="e.g. We want to build something that helps first-year students find study groups..."
+              rows={9}
+              placeholder="e.g. Hi, we need a website for our bakery. Something modern, maybe with online orders..."
               className="mt-2 resize-y text-base"
             />
             <div className="mt-1.5 flex justify-between text-xs text-muted-foreground">
@@ -181,27 +181,27 @@ function Workspace() {
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
                 <Label htmlFor="timeframe">
-                  Time available <span className="font-normal text-muted-foreground">(optional)</span>
+                  Deadline <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
                 <Input
                   id="timeframe"
                   value={timeframe}
                   onChange={(e) => setTimeframe(e.target.value)}
                   maxLength={60}
-                  placeholder="e.g. 48 hours"
+                  placeholder="e.g. 6 weeks"
                   className="mt-1.5"
                 />
               </div>
               <div>
                 <Label htmlFor="team">
-                  Team size <span className="font-normal text-muted-foreground">(optional)</span>
+                  Your team <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
                 <Input
                   id="team"
                   value={teamSize}
                   onChange={(e) => setTeamSize(e.target.value)}
                   maxLength={60}
-                  placeholder="e.g. 3 people"
+                  placeholder="e.g. Just me"
                   className="mt-1.5"
                 />
               </div>
@@ -293,7 +293,7 @@ function Workspace() {
               className="mt-8 rounded-2xl border border-border bg-card p-8 text-center shadow-soft"
             >
               <Loader2 className="mx-auto size-7 animate-spin text-primary" />
-              <p className="mt-3 font-semibold">Analysing your idea…</p>
+              <p className="mt-3 font-semibold">Reading the client's request…</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Sorting facts from assumptions and drafting your plan. This usually takes 10 to 30 seconds.
               </p>
@@ -305,19 +305,17 @@ function Workspace() {
             </div>
           ) : result ? (
             <div className="mt-8">
-              <div className="mb-5 rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-7">
-                <p className="text-xs font-semibold tracking-wide text-primary uppercase">Your brief</p>
-                <h2 className="mt-1 text-2xl font-bold sm:text-3xl">{result.brief.title}</h2>
-                <p className="mt-3 max-w-3xl text-muted-foreground">{result.brief.summary}</p>
-                <div className="mt-5">
-                  <BriefActions
-                    brief={result.brief}
-                    idea={result.idea}
-                    {...(origin ? { shareUrl: `${origin}/brief/${result.id}` } : {})}
-                  />
-                </div>
-              </div>
-              <BriefView brief={result.brief} />
+              <EditableBrief
+                key={result.id}
+                saved={result}
+                label="Your brief"
+                heading="h2"
+                {...(origin ? { shareUrl: `${origin}/brief/${result.id}` } : {})}
+                onSaved={(brief) => {
+                  setResult({ ...result, brief });
+                  setRecent(addRecent({ id: result.id, title: brief.title, createdAt: result.createdAt }));
+                }}
+              />
             </div>
           ) : null}
         </div>

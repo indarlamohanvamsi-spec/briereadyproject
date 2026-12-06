@@ -34,3 +34,5 @@ use the editor.
 - The `briefs` table has no RLS policies; read/write it only through server functions with `supabaseAdmin`, fetching by id: briefs are private-link only, never listable.
 - Brief shape, labels and markdown export live in `src/lib/brief-schema.ts`; server, UI and export all parse through `briefSchema` so model output is validated once.
 - Routes: `/` landing, `/app` workspace, `/brief/$id` saved brief.
+- Brief editing goes through `EditableBrief` in `src/components/brief-editor.tsx` and `updateBriefFn`, which saves the whole brief by id: the private link is the only access check, so anyone holding it can edit.
+- The `idea` column and `IdeaInput` hold the pasted client request; names kept to avoid a schema change.

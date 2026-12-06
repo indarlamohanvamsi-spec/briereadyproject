@@ -198,7 +198,7 @@ export function BriefView({ brief }: { brief: Brief }) {
           <Bullets items={brief.targetAudience} empty="No audience listed." />
         </Section>
         <Section title="Verified information" icon={<BadgeCheck />}>
-          <p className="mb-3 text-xs text-muted-foreground">Only what you told us directly.</p>
+          <p className="mb-3 text-xs text-muted-foreground">Only what the client stated directly.</p>
           <Bullets items={brief.verifiedInformation} empty="Nothing was stated clearly enough to count as verified." />
         </Section>
         <Section title="Assumptions" icon={<CircleHelp />}>

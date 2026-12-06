@@ -55,7 +55,7 @@ export function SiteFooter() {
     <footer className="border-t border-border/70">
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 text-sm text-muted-foreground sm:flex-row sm:px-6">
         <Logo />
-        <p>Clear briefs for students and hackathon teams.</p>
+        <p>Clear project briefs from messy client requests.</p>
       </div>
     </footer>
   );

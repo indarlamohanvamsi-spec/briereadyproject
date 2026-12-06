@@ -9,29 +9,29 @@ export type SamplePrompt = {
 
 export const SAMPLE_PROMPTS: SamplePrompt[] = [
   {
-    label: "Campus food waste app",
-    tag: "Hackathon",
-    idea: "We want to make an app that reduces food waste in our college canteen. Maybe students can see leftover food and get it cheaper. It will cut waste by 80%.",
-    projectType: "Hackathon",
-    timeframe: "48 hours",
-    teamSize: "4 people",
-  },
-  {
-    label: "AI study buddy",
-    tag: "Class project",
-    idea: "An AI study buddy that reads my lecture notes and quizzes me before exams. It should work for any subject and be better than existing apps.",
-    projectType: "Class project",
-    timeframe: "6 weeks",
-    teamSize: "2 people",
-  },
-  {
-    label: "Lost and found for campus",
-    tag: "Personal project",
-    idea: "Something like a lost and found website for our university where people post things they found and owners can claim them.",
-    projectType: "Personal project",
+    label: "Bakery website",
+    tag: "Website",
+    idea: "Hi, we need a website for our bakery. Something modern, maybe with online orders. We want it soon, budget is flexible.",
+    projectType: "Website",
     timeframe: "",
-    teamSize: "Just me",
+    teamSize: "",
+  },
+  {
+    label: "Gym class booking app",
+    tag: "Mobile app",
+    idea: "Hey! So we run 2 gyms and members keep asking for an app to book classes. Needs to work on iPhone and Android, and maybe payments too?? Our old developer said it would only take 2 weeks. Can you send a quote by Friday?",
+    projectType: "Mobile app",
+    timeframe: "",
+    teamSize: "",
+  },
+  {
+    label: "Dental clinic redesign",
+    tag: "Website",
+    idea: "Our dental clinic site looks really outdated and we're losing patients because of it. We need a full redesign, online appointment booking, and we must be #1 on Google. Launch has to be before March. Budget is around $3k but can stretch a bit.",
+    projectType: "Website",
+    timeframe: "",
+    teamSize: "",
   },
 ];
 
-export const PROJECT_TYPES = ["Hackathon", "Class project", "Personal project", "Startup idea"];
+export const PROJECT_TYPES = ["Website", "Online store", "Web app", "Mobile app"];

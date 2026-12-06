@@ -12,34 +12,34 @@ const TABS: { id: string; name: string; intro: string; rows: Row[] }[] = [
   {
     id: "brief",
     name: "Brief",
-    intro: "Canteen Saver: a simple web app where the canteen lists leftover meals at a discount near closing time.",
+    intro: "Bakery website: a modern site for a bakery, with online ordering as a possible add-on.",
     rows: [
-      { text: "Objective: let canteen staff post leftover meals in under a minute." },
-      { text: "Objective: let students reserve a discounted meal from their phone." },
-      { text: "Must have: leftover meal list, reserve button, pickup code." },
-      { text: "Nice to have: daily waste summary for the canteen manager." },
+      { text: "Objective: show the bakery's products, opening hours and location on a modern site." },
+      { text: "Objective: give customers a simple way to get in touch or ask about an order." },
+      { text: "Must have: home page, menu, contact details." },
+      { text: "Nice to have: online ordering (the client only said \"maybe\")." },
     ],
   },
   {
     id: "check",
     name: "Reality check",
-    intro: "What you actually said, what was assumed, and what nobody can back up yet.",
+    intro: "What the client actually wrote, what was assumed, and what nobody can rely on yet.",
     rows: [
-      { text: "Verified: team of 4, 48-hour hackathon, college canteen." },
-      { text: "Assumption: the canteen is willing to sell leftovers at a lower price." },
-      { label: TO_BE_CONFIRMED, tone: "warning", text: "Whether canteen staff will use the app during the demo." },
-      { label: COULD_NOT_VERIFY, tone: "danger", text: "\"It will cut waste by 80%\": no data supports this number." },
+      { text: "Verified: the client runs a bakery and wants a modern website." },
+      { text: "Assumption: online orders would be for pickup, not delivery." },
+      { label: TO_BE_CONFIRMED, tone: "warning", text: "Launch date: \"soon\" is not a date." },
+      { label: COULD_NOT_VERIFY, tone: "danger", text: "\"Budget is flexible\": no amount or range was given." },
     ],
   },
   {
     id: "questions",
     name: "Questions",
-    intro: "Answer these and your brief gets sharper.",
+    intro: "Send these back to the client and the brief gets sharper.",
     rows: [
-      { text: "How much food does the canteen throw away today?" },
-      { text: "Who sets the discount: staff or a fixed rule?" },
-      { text: "How will students pay: at the counter or in the app?" },
-      { text: "What will you show the judges in a 3-minute demo?" },
+      { text: "When exactly do you need the site live?" },
+      { text: "What budget range are you working with?" },
+      { text: "Should customers pay online, or when they collect?" },
+      { text: "Do you already have a logo, photos and a menu?" },
     ],
   },
 ];
@@ -62,7 +62,7 @@ export function DemoPreview() {
       <div className="grid gap-0 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="border-b border-border p-5 sm:p-6 md:border-r md:border-b-0">
           <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            The vague idea
+            The client's message
           </p>
           <p className="mt-3 rounded-xl border border-dashed border-input bg-surface p-4 text-sm leading-relaxed">
             {sample.idea}
@@ -90,7 +90,7 @@ export function DemoPreview() {
             </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            This preview uses a prepared example. Your own ideas are analysed live.
+            This preview uses a prepared example. Requests you paste are analysed live.
           </p>
         </div>
 
@@ -100,7 +100,7 @@ export function DemoPreview() {
               <Sparkles className="size-6 text-primary" />
               <p className="mt-3 font-medium">Press “Run demo” to see the brief</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                You'll see the plan, the reality check and the open questions.
+                You'll see the plan, the reality check and the questions to send back.
               </p>
             </div>
           ) : (
