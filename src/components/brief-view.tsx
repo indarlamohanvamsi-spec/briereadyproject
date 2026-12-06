@@ -2,76 +2,90 @@ import type { ReactNode } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
-  CircleHelp,
   Copy,
   Download,
   HelpCircle,
-  Lightbulb,
   Link2,
   ListChecks,
-  Target,
-  Users,
-  Wrench,
+  MessageCircleQuestion,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
-  COULD_NOT_VERIFY,
-  TO_BE_CONFIRMED,
+  BUCKETS,
+  DELIVERABLES_TITLE,
+  QUESTIONS_TITLE,
   briefToMarkdown,
   type Brief,
 } from "@/lib/brief-schema";
 import { cn } from "@/lib/utils";
 
+type Tone = "success" | "warning" | "danger" | "brand";
+
+export const TONES: Record<Tone, { card: string; chip: string; dot: string }> = {
+  success: { card: "border-success/40", chip: "bg-success-soft text-success", dot: "bg-success" },
+  warning: { card: "border-warning/40", chip: "bg-warning-soft text-warning", dot: "bg-warning" },
+  danger: { card: "border-destructive/35", chip: "bg-danger-soft text-destructive", dot: "bg-destructive" },
+  brand: { card: "border-border", chip: "bg-secondary text-secondary-foreground", dot: "bg-primary/60" },
+};
+
 function Section({
   title,
+  hint,
   icon,
+  tone,
+  count,
   children,
-  className,
 }: {
   title: string;
+  hint: string;
   icon: ReactNode;
+  tone: Tone;
+  count: number;
   children: ReactNode;
-  className?: string;
 }) {
+  const t = TONES[tone];
   return (
-    <section className={cn("rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6", className)}>
-      <h3 className="flex items-center gap-2 text-base font-semibold">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground [&_svg]:size-4">
-          {icon}
-        </span>
-        {title}
-      </h3>
-      <div className="mt-4 text-sm leading-relaxed">{children}</div>
+    <section
+      aria-label={title}
+      className={cn("min-w-0 overflow-hidden rounded-2xl border-2 bg-card shadow-soft", t.card)}
+    >
+      <div className={cn("flex items-center gap-2 px-5 py-3", t.chip)}>
+        <span className="flex size-5 shrink-0 items-center justify-center [&_svg]:size-5">{icon}</span>
+        <h3 className="min-w-0 flex-1 text-base font-semibold">{title}</h3>
+        <span className="rounded-full bg-card px-2 py-0.5 text-xs font-semibold">{count}</span>
+      </div>
+      <div className="p-5 text-sm leading-relaxed">
+        <p className="mb-3 text-xs text-muted-foreground">{hint}</p>
+        {children}
+      </div>
     </section>
   );
 }
 
-function Bullets({ items, empty }: { items: string[]; empty: string }) {
+function Notes({
+  items,
+  tone,
+  empty,
+}: {
+  items: { item: string; reason: string }[];
+  tone: Tone;
+  empty: string;
+}) {
   if (!items.length) return <p className="text-muted-foreground">{empty}</p>;
   return (
-    <ul className="space-y-2">
-      {items.map((item, i) => (
+    <ul className="space-y-3">
+      {items.map((n, i) => (
         <li key={i} className="flex gap-2.5">
-          <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary/60" />
-          <span className="min-w-0">{item}</span>
+          <span className={cn("mt-2 size-1.5 shrink-0 rounded-full", TONES[tone].dot)} />
+          <div className="min-w-0">
+            <p className="font-medium">{n.item}</p>
+            {n.reason ? <p className="text-muted-foreground">{n.reason}</p> : null}
+          </div>
         </li>
       ))}
     </ul>
-  );
-}
-
-function Pill({ tone, children }: { tone: "warning" | "danger" | "success" | "brand"; children: ReactNode }) {
-  const tones = {
-    warning: "bg-warning-soft text-warning",
-    danger: "bg-danger-soft text-destructive",
-    success: "bg-success-soft text-success",
-    brand: "bg-secondary text-secondary-foreground",
-  };
-  return (
-    <span className={cn("inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", tones[tone])}>
-      {children}
-    </span>
   );
 }
 
@@ -129,120 +143,94 @@ export function BriefActions({
   );
 }
 
-export function BriefView({ brief }: { brief: Brief }) {
+export function BriefView({
+  brief,
+  onToggleDeliverable,
+}: {
+  brief: Brief;
+  onToggleDeliverable?: (index: number) => void;
+}) {
+  const done = brief.deliverables.filter((d) => d.done).length;
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-      <div className="space-y-5">
-        <Section title="Problem" icon={<Lightbulb />}>
-          <p>{brief.problemStatement || "No problem statement was generated."}</p>
+    <div className="space-y-5">
+      <div className="grid gap-5 lg:grid-cols-3">
+        <Section
+          title={BUCKETS.confirmed}
+          hint="Things the client clearly stated."
+          icon={<BadgeCheck />}
+          tone="success"
+          count={brief.confirmed.length}
+        >
+          <Notes
+            items={brief.confirmed.map((item) => ({ item, reason: "" }))}
+            tone="success"
+            empty="Nothing was stated clearly enough to count as confirmed."
+          />
         </Section>
-        <Section title="Objectives" icon={<Target />}>
-          <Bullets items={brief.objectives} empty="No objectives listed." />
+        <Section
+          title={BUCKETS.unclear}
+          hint="Mentioned, but vague or contradictory."
+          icon={<HelpCircle />}
+          tone="warning"
+          count={brief.unclear.length}
+        >
+          <Notes items={brief.unclear} tone="warning" empty="Nothing unclear was found." />
         </Section>
-        <Section title="Features" icon={<ListChecks />}>
-          {brief.features.length ? (
-            <ul className="divide-y divide-border">
-              {brief.features.map((f, i) => (
-                <li key={i} className="py-3 first:pt-0 last:pb-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{f.name}</span>
-                    <Pill tone={f.priority === "Must have" ? "brand" : "success"}>{f.priority}</Pill>
-                  </div>
-                  <p className="mt-1 text-muted-foreground">{f.description}</p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground">No features listed.</p>
-          )}
-        </Section>
-        <Section title="Requirements" icon={<Wrench />}>
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div>
-              <p className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                What it must do
-              </p>
-              <Bullets items={brief.functionalRequirements} empty="None listed." />
-            </div>
-            <div>
-              <p className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                What you need to build it
-              </p>
-              <Bullets items={brief.technicalRequirements} empty="None listed." />
-            </div>
-          </div>
-        </Section>
-        <Section title="Implementation steps" icon={<ListChecks />}>
-          {brief.implementationSteps.length ? (
-            <ol className="space-y-4">
-              {brief.implementationSteps.map((s, i) => (
-                <li key={i} className="flex gap-3">
-                  <span className="bg-brand-gradient flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-primary-foreground">
-                    {i + 1}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-semibold">{s.title}</p>
-                    <p className="text-muted-foreground">{s.detail}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="text-muted-foreground">No steps listed.</p>
-          )}
+        <Section
+          title={BUCKETS.missing}
+          hint="Important things the client did not mention."
+          icon={<AlertTriangle />}
+          tone="danger"
+          count={brief.missing.length}
+        >
+          <Notes items={brief.missing} tone="danger" empty="Nothing important is missing." />
         </Section>
       </div>
 
-      <div className="space-y-5">
-        <Section title="Target audience" icon={<Users />}>
-          <Bullets items={brief.targetAudience} empty="No audience listed." />
-        </Section>
-        <Section title="Verified information" icon={<BadgeCheck />}>
-          <p className="mb-3 text-xs text-muted-foreground">Only what the client stated directly.</p>
-          <Bullets items={brief.verifiedInformation} empty="Nothing was stated clearly enough to count as verified." />
-        </Section>
-        <Section title="Assumptions" icon={<CircleHelp />}>
-          <p className="mb-3 text-xs text-muted-foreground">Filled in by BriefReady. Check each one.</p>
-          <Bullets items={brief.assumptions} empty="No assumptions were needed." />
-        </Section>
-        <Section title={TO_BE_CONFIRMED} icon={<HelpCircle />} className="border-warning/30">
-          {brief.toBeConfirmed.length ? (
-            <ul className="space-y-3">
-              {brief.toBeConfirmed.map((t, i) => (
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Section
+          title={DELIVERABLES_TITLE}
+          hint={
+            brief.deliverables.length
+              ? `${done} of ${brief.deliverables.length} done. Tick items off as you deliver them.`
+              : "What you will hand over to the client."
+          }
+          icon={<ListChecks />}
+          tone="brand"
+          count={brief.deliverables.length}
+        >
+          {brief.deliverables.length ? (
+            <ul className="space-y-2.5">
+              {brief.deliverables.map((d, i) => (
                 <li key={i}>
-                  <div className="flex flex-wrap items-start gap-2">
-                    <Pill tone="warning">{TO_BE_CONFIRMED}</Pill>
-                    <span className="min-w-0 font-medium">{t.item}</span>
-                  </div>
-                  {t.reason ? <p className="mt-1 text-muted-foreground">{t.reason}</p> : null}
+                  <label className="flex cursor-pointer items-start gap-2.5">
+                    <Checkbox
+                      className="mt-0.5"
+                      checked={d.done}
+                      disabled={!onToggleDeliverable}
+                      onCheckedChange={() => onToggleDeliverable?.(i)}
+                    />
+                    <span className={cn("min-w-0", d.done && "text-muted-foreground line-through")}>
+                      {d.text}
+                    </span>
+                  </label>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-muted-foreground">Nothing left to confirm.</p>
+            <p className="text-muted-foreground">No deliverables listed.</p>
           )}
         </Section>
-        <Section title={COULD_NOT_VERIFY} icon={<AlertTriangle />} className="border-destructive/25">
-          {brief.couldNotVerify.length ? (
-            <ul className="space-y-3">
-              {brief.couldNotVerify.map((c, i) => (
-                <li key={i}>
-                  <div className="flex flex-wrap items-start gap-2">
-                    <Pill tone="danger">{COULD_NOT_VERIFY}</Pill>
-                    <span className="min-w-0 font-medium">{c.claim}</span>
-                  </div>
-                  {c.reason ? <p className="mt-1 text-muted-foreground">{c.reason}</p> : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground">No unsupported claims found.</p>
-          )}
-        </Section>
-        <Section title="Clarification questions" icon={<HelpCircle />}>
-          {brief.clarificationQuestions.length ? (
+        <Section
+          title={QUESTIONS_TITLE}
+          hint="Send these before you quote or start."
+          icon={<MessageCircleQuestion />}
+          tone="brand"
+          count={brief.questions.length}
+        >
+          {brief.questions.length ? (
             <ol className="list-decimal space-y-2 pl-5 marker:font-semibold marker:text-primary">
-              {brief.clarificationQuestions.map((q, i) => (
+              {brief.questions.map((q, i) => (
                 <li key={i}>{q}</li>
               ))}
             </ol>

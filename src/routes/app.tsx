@@ -16,7 +16,7 @@ import { PROJECT_TYPES, SAMPLE_PROMPTS } from "@/lib/samples";
 import { cn } from "@/lib/utils";
 
 const DESCRIPTION =
-  "Paste a client's project request and generate a structured, editable brief with clear flags for anything unverified.";
+  "Paste a client's project request and generate a structured, editable brief that sorts what is confirmed, unclear and missing.";
 
 export const Route = createFileRoute("/app")({
   validateSearch: (search: Record<string, unknown>): { sample?: number } => {
@@ -295,7 +295,7 @@ function Workspace() {
               <Loader2 className="mx-auto size-7 animate-spin text-primary" />
               <p className="mt-3 font-semibold">Reading the client's request…</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Sorting facts from assumptions and drafting your plan. This usually takes 10 to 30 seconds.
+                Sorting what's confirmed, unclear and missing. This usually takes 10 to 30 seconds.
               </p>
               <div className="mx-auto mt-6 max-w-xl space-y-3">
                 <div className="h-3 animate-pulse rounded-full bg-muted" />

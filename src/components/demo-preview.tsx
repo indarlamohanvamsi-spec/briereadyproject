@@ -2,33 +2,41 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { COULD_NOT_VERIFY, TO_BE_CONFIRMED } from "@/lib/brief-schema";
+import { BUCKETS } from "@/lib/brief-schema";
 import { SAMPLE_PROMPTS } from "@/lib/samples";
 import { cn } from "@/lib/utils";
 
-type Row = { label?: string; tone?: "warning" | "danger"; text: string };
+type Tone = "success" | "warning" | "danger";
+type Row = { label?: string; tone?: Tone; check?: boolean; text: string };
+
+const LABEL_TONES: Record<Tone, string> = {
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-danger-soft text-destructive",
+};
 
 const TABS: { id: string; name: string; intro: string; rows: Row[] }[] = [
   {
     id: "brief",
-    name: "Brief",
-    intro: "Bakery website: a modern site for a bakery, with online ordering as a possible add-on.",
+    name: "Sorted",
+    intro: "Everything in the client's message, sorted into three buckets.",
     rows: [
-      { text: "Objective: show the bakery's products, opening hours and location on a modern site." },
-      { text: "Objective: give customers a simple way to get in touch or ask about an order." },
-      { text: "Must have: home page, menu, contact details." },
-      { text: "Nice to have: online ordering (the client only said \"maybe\")." },
+      { label: BUCKETS.confirmed, tone: "success", text: "The client runs a bakery and wants a website." },
+      { label: BUCKETS.unclear, tone: "warning", text: "\"Maybe with online orders\": not decided yet." },
+      { label: BUCKETS.unclear, tone: "warning", text: "\"Soon\" and \"budget is flexible\": no date or amount." },
+      { label: BUCKETS.missing, tone: "danger", text: "Who supplies the photos, menu and logo." },
+      { label: BUCKETS.missing, tone: "danger", text: "Who approves the design before launch." },
     ],
   },
   {
-    id: "check",
-    name: "Reality check",
-    intro: "What the client actually wrote, what was assumed, and what nobody can rely on yet.",
+    id: "deliverables",
+    name: "Deliverables",
+    intro: "A checklist of what you'd hand over. Tick items off as you go.",
     rows: [
-      { text: "Verified: the client runs a bakery and wants a modern website." },
-      { text: "Assumption: online orders would be for pickup, not delivery." },
-      { label: TO_BE_CONFIRMED, tone: "warning", text: "Launch date: \"soon\" is not a date." },
-      { label: COULD_NOT_VERIFY, tone: "danger", text: "\"Budget is flexible\": no amount or range was given." },
+      { check: true, text: "Home page introducing the bakery" },
+      { check: true, text: "Menu page with products" },
+      { check: true, text: "Contact page with location and opening hours" },
+      { check: true, text: "Online ordering (only if the client confirms)" },
     ],
   },
   {
@@ -38,7 +46,7 @@ const TABS: { id: string; name: string; intro: string; rows: Row[] }[] = [
     rows: [
       { text: "When exactly do you need the site live?" },
       { text: "What budget range are you working with?" },
-      { text: "Should customers pay online, or when they collect?" },
+      { text: "Do you want customers to order online, yes or no?" },
       { text: "Do you already have a logo, photos and a menu?" },
     ],
   },
@@ -100,7 +108,7 @@ export function DemoPreview() {
               <Sparkles className="size-6 text-primary" />
               <p className="mt-3 font-medium">Press “Run demo” to see the brief</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                You'll see the plan, the reality check and the questions to send back.
+                You'll see what's confirmed, unclear and missing, plus a checklist and questions.
               </p>
             </div>
           ) : (
@@ -129,17 +137,21 @@ export function DemoPreview() {
                 <ul className="mt-4 space-y-2.5">
                   {active.rows.map((row, i) => (
                     <li key={i} className="rounded-xl border border-border bg-background p-3 text-sm">
-                      {row.label ? (
+                      {row.label && row.tone ? (
                         <span
                           className={cn(
                             "mr-2 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold",
-                            row.tone === "danger"
-                              ? "bg-danger-soft text-destructive"
-                              : "bg-warning-soft text-warning",
+                            LABEL_TONES[row.tone],
                           )}
                         >
                           {row.label}
                         </span>
+                      ) : null}
+                      {row.check ? (
+                        <span
+                          aria-hidden="true"
+                          className="mr-2.5 inline-block size-3.5 rounded-sm border border-primary align-[-2px]"
+                        />
                       ) : null}
                       {row.text}
                     </li>

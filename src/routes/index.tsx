@@ -11,11 +11,11 @@ import {
 import { DemoPreview } from "@/components/demo-preview";
 import { SiteFooter, SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
-import { COULD_NOT_VERIFY, TO_BE_CONFIRMED } from "@/lib/brief-schema";
+import { BUCKETS, DELIVERABLES_TITLE, QUESTIONS_TITLE } from "@/lib/brief-schema";
 import { SAMPLE_PROMPTS } from "@/lib/samples";
 
 const DESCRIPTION =
-  "Paste a client's email or message asking for a website or app and get a clear, editable project brief, with honest flags for anything the client left unsaid.";
+  "Paste a client's email or message asking for a website or app and get an editable brief: what is confirmed, unclear and missing, plus a deliverables checklist and questions to ask.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -33,29 +33,29 @@ export const Route = createFileRoute("/")({
 
 const FEATURES = [
   {
-    icon: ClipboardList,
-    title: "A complete brief",
-    text: "Objectives, features, target audience, requirements and a step-by-step build plan, sized to what the client asked for.",
-  },
-  {
     icon: BadgeCheck,
-    title: "Facts kept apart from guesses",
-    text: "What the client actually wrote is listed as verified. Everything BriefReady filled in is listed as an assumption.",
+    title: BUCKETS.confirmed,
+    text: "Everything the client clearly stated, and nothing they didn't.",
   },
   {
     icon: HelpCircle,
-    title: `"${TO_BE_CONFIRMED}" flags`,
-    text: "Missing details such as deadlines, budget and content are flagged so you know what to settle with the client first.",
+    title: BUCKETS.unclear,
+    text: "Things they mentioned but left vague or contradictory, like \"soon\" or \"maybe online orders\".",
   },
   {
     icon: ShieldAlert,
-    title: `"${COULD_NOT_VERIFY}" flags`,
-    text: "Vague promises and claims nobody can back up are called out, so your quote doesn't lean on them.",
+    title: BUCKETS.missing,
+    text: "Important things they never mentioned: budget, deadline, audience, pages, approvals, content and tech.",
+  },
+  {
+    icon: ClipboardList,
+    title: DELIVERABLES_TITLE,
+    text: "A list of what you'll hand over, with checkboxes to tick off as you deliver.",
   },
   {
     icon: Sparkles,
-    title: "Clarification questions",
-    text: "A short list of the questions to send back to your client before you quote or start.",
+    title: QUESTIONS_TITLE,
+    text: "A short list of questions to send back before you quote or start.",
   },
   {
     icon: Download,

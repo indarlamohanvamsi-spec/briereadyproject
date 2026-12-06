@@ -2,33 +2,50 @@ import { z } from "zod";
 
 const text = z.string().trim();
 const list = z.array(text).default([]);
+const notes = z.array(z.object({ item: text, reason: text.default("") })).default([]);
 
-export const PRIORITIES = ["Must have", "Should have", "Nice to have"] as const;
+export const BUCKETS = { confirmed: "Confirmed", unclear: "Unclear", missing: "Missing" } as const;
+export const DELIVERABLES_TITLE = "Deliverables checklist";
+export const QUESTIONS_TITLE = "Questions to ask the client";
 
-export const briefSchema = z.object({
-  title: text.min(1),
-  summary: text.default(""),
-  problemStatement: text.default(""),
-  targetAudience: list,
-  objectives: list,
-  features: z
-    .array(
-      z.object({
-        name: text,
-        description: text.default(""),
-        priority: z.enum(PRIORITIES).catch("Should have"),
-      }),
-    )
-    .default([]),
-  functionalRequirements: list,
-  technicalRequirements: list,
-  implementationSteps: z.array(z.object({ title: text, detail: text.default("") })).default([]),
-  verifiedInformation: list,
-  assumptions: list,
-  toBeConfirmed: z.array(z.object({ item: text, reason: text.default("") })).default([]),
-  couldNotVerify: z.array(z.object({ claim: text, reason: text.default("") })).default([]),
-  clarificationQuestions: list,
-});
+const rec = (v: unknown): Record<string, unknown> =>
+  typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+const rows = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** Briefs saved before the Confirmed / Unclear / Missing layout are mapped onto it when read. */
+function fromLegacy(raw: unknown): unknown {
+  const old = rec(raw);
+  if ("confirmed" in old || !("verifiedInformation" in old)) return raw;
+  return {
+    title: old["title"],
+    summary: old["summary"],
+    confirmed: old["verifiedInformation"],
+    unclear: rows(old["couldNotVerify"]).map((c) => ({
+      item: str(rec(c)["claim"]),
+      reason: str(rec(c)["reason"]),
+    })),
+    missing: rows(old["toBeConfirmed"]).map((t) => ({
+      item: str(rec(t)["item"]),
+      reason: str(rec(t)["reason"]),
+    })),
+    deliverables: rows(old["features"]).map((f) => ({ text: str(rec(f)["name"]), done: false })),
+    questions: old["clarificationQuestions"],
+  };
+}
+
+export const briefSchema = z.preprocess(
+  fromLegacy,
+  z.object({
+    title: text.min(1),
+    summary: text.default(""),
+    confirmed: list,
+    unclear: notes,
+    missing: notes,
+    deliverables: z.array(z.object({ text, done: z.boolean().catch(false) })).default([]),
+    questions: list,
+  }),
+);
 
 export type Brief = z.infer<typeof briefSchema>;
 
@@ -38,17 +55,11 @@ export function cleanBrief(brief: Brief): Brief {
   return {
     ...brief,
     title: brief.title.trim(),
-    targetAudience: keep(brief.targetAudience),
-    objectives: keep(brief.objectives),
-    features: brief.features.filter((f) => f.name.trim()),
-    functionalRequirements: keep(brief.functionalRequirements),
-    technicalRequirements: keep(brief.technicalRequirements),
-    implementationSteps: brief.implementationSteps.filter((s) => s.title.trim()),
-    verifiedInformation: keep(brief.verifiedInformation),
-    assumptions: keep(brief.assumptions),
-    toBeConfirmed: brief.toBeConfirmed.filter((t) => t.item.trim()),
-    couldNotVerify: brief.couldNotVerify.filter((c) => c.claim.trim()),
-    clarificationQuestions: keep(brief.clarificationQuestions),
+    confirmed: keep(brief.confirmed),
+    unclear: brief.unclear.filter((u) => u.item.trim()),
+    missing: brief.missing.filter((m) => m.item.trim()),
+    deliverables: brief.deliverables.filter((d) => d.text.trim()),
+    questions: keep(brief.questions),
   };
 }
 
@@ -73,9 +84,6 @@ export const ideaInputSchema = z.object({
 
 export type IdeaInput = z.infer<typeof ideaInputSchema>;
 
-export const TO_BE_CONFIRMED = "To be confirmed";
-export const COULD_NOT_VERIFY = "Could not verify";
-
 export type SavedBrief = {
   id: string;
   idea: string;
@@ -92,39 +100,26 @@ function bullets(items: string[]): string {
   return items.length ? items.map((i) => `- ${i}`).join("\n") : "- None";
 }
 
+const noteLine = (n: { item: string; reason: string }) => (n.reason ? `${n.item}: ${n.reason}` : n.item);
+
 export function briefToMarkdown(brief: Brief, idea?: string): string {
   const parts: string[] = [`# ${brief.title}`, ""];
   if (brief.summary) parts.push(brief.summary, "");
   if (idea) parts.push("## Client request", idea, "");
-  if (brief.problemStatement) parts.push("## Problem", brief.problemStatement, "");
-  parts.push("## Target audience", bullets(brief.targetAudience), "");
-  parts.push("## Objectives", bullets(brief.objectives), "");
+  parts.push(`## ${BUCKETS.confirmed}`, bullets(brief.confirmed), "");
+  parts.push(`## ${BUCKETS.unclear}`, bullets(brief.unclear.map(noteLine)), "");
+  parts.push(`## ${BUCKETS.missing}`, bullets(brief.missing.map(noteLine)), "");
   parts.push(
-    "## Features",
-    bullets(brief.features.map((f) => `**${f.name}** (${f.priority}): ${f.description}`)),
-    "",
-  );
-  parts.push("## Functional requirements", bullets(brief.functionalRequirements), "");
-  parts.push("## Technical requirements", bullets(brief.technicalRequirements), "");
-  parts.push(
-    "## Implementation steps",
-    brief.implementationSteps.length
-      ? brief.implementationSteps.map((s, i) => `${i + 1}. **${s.title}**: ${s.detail}`).join("\n")
+    `## ${DELIVERABLES_TITLE}`,
+    brief.deliverables.length
+      ? brief.deliverables.map((d) => `- [${d.done ? "x" : " "}] ${d.text}`).join("\n")
       : "- None",
     "",
   );
-  parts.push("## Verified information (stated by the client)", bullets(brief.verifiedInformation), "");
-  parts.push("## Assumptions", bullets(brief.assumptions), "");
   parts.push(
-    `## ${TO_BE_CONFIRMED}`,
-    bullets(brief.toBeConfirmed.map((t) => `[${TO_BE_CONFIRMED}] ${t.item}${t.reason ? `: ${t.reason}` : ""}`)),
+    `## ${QUESTIONS_TITLE}`,
+    brief.questions.length ? brief.questions.map((q, i) => `${i + 1}. ${q}`).join("\n") : "- None",
     "",
   );
-  parts.push(
-    `## ${COULD_NOT_VERIFY}`,
-    bullets(brief.couldNotVerify.map((c) => `[${COULD_NOT_VERIFY}] ${c.claim}${c.reason ? `: ${c.reason}` : ""}`)),
-    "",
-  );
-  parts.push("## Clarification questions", bullets(brief.clarificationQuestions), "");
   return parts.join("\n");
 }

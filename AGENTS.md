@@ -36,3 +36,4 @@ use the editor.
 - Routes: `/` landing, `/app` workspace, `/brief/$id` saved brief.
 - Brief editing goes through `EditableBrief` in `src/components/brief-editor.tsx` and `updateBriefFn`, which saves the whole brief by id: the private link is the only access check, so anyone holding it can edit.
 - The `idea` column and `IdeaInput` hold the pasted client request; names kept to avoid a schema change.
+- Briefs saved in an earlier shape are mapped to the current one by `fromLegacy` inside `briefSchema`; extend it instead of migrating rows when the shape changes, so old private links keep opening.
