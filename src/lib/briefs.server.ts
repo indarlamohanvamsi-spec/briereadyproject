@@ -6,6 +6,7 @@ import {
 } from "@lovable.dev/ai-gateway";
 import {
   briefSchema,
+  verifyConfirmed,
   type Brief,
   type GenerateResult,
   type IdeaInput,
@@ -16,7 +17,7 @@ import {
 const SYSTEM_PROMPT = `You are BriefReady, an assistant that turns a client's project request (an email or message asking for a website or app, often messy and incomplete) into a clear, honest project brief for the person or team who will build it.
 
 Sort everything into three buckets. This is the most important part:
-- "confirmed": ONLY things the client clearly and specifically stated, plus any project type, deadline or team supplied alongside the request. One fact per item. Never add anything that was not stated.
+- "confirmed": ONLY things the client clearly and specifically stated in their request text. One fact per item. "item" states the fact in plain words. "quote" is the exact words from the client's request that prove it: one continuous run copied character for character, with the same spelling, capitals and punctuation, no added quotation marks, no ellipsis, nothing skipped or reworded. Keep the quote as short as it can be while still proving the fact. If you cannot point to such a quote, the fact does not belong in "confirmed". Quotes are checked by a program, and any item whose quote is not found in the request is treated as unclear.
 - "unclear": things the client mentioned but left vague, undecided or contradictory ("soon", "modern", "maybe online orders", "budget is flexible", a deadline that conflicts with the scope, claims you cannot rely on such as "it only takes two weeks" or "we must be #1 on Google"). "item" names the thing, quoting the client's words where useful; "reason" says in one sentence why it is unclear.
 - "missing": important things the client did not mention at all. Check each of these areas and list every one that is absent: budget, deadline, target audience, pages or features, who approves the work, content (text, photos, logo, branding), and technical needs (domain, hosting, existing systems, integrations, platforms). "item" names what is missing; "reason" says in one sentence why it matters.
 - Something belongs in exactly one bucket. If it was mentioned but is vague, it is "unclear", not "missing" and not "confirmed".
@@ -31,7 +32,7 @@ Return JSON only, with exactly this shape:
 {
   "title": string,
   "summary": string (2-3 sentences),
-  "confirmed": string[],
+  "confirmed": [{ "item": string, "quote": string }],
   "unclear": [{ "item": string, "reason": string }],
   "missing": [{ "item": string, "reason": string }],
   "deliverables": [{ "text": string, "done": false }],
@@ -68,7 +69,7 @@ async function generateBrief(input: IdeaInput): Promise<Brief> {
     const delta = event.choices[0]?.delta.content;
     if (typeof delta === "string") raw += delta;
   }
-  return briefSchema.parse(extractJson(raw));
+  return verifyConfirmed(briefSchema.parse(extractJson(raw)), input.idea);
 }
 
 export async function createBrief(input: IdeaInput): Promise<GenerateResult> {

@@ -35,7 +35,7 @@ const FEATURES = [
   {
     icon: BadgeCheck,
     title: BUCKETS.confirmed,
-    text: "Everything the client clearly stated, and nothing they didn't.",
+    text: "Everything the client clearly stated, each backed by their exact words. Anything without a matching quote is moved to Unclear.",
   },
   {
     icon: HelpCircle,

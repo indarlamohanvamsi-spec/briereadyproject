@@ -181,12 +181,16 @@ function BriefEditor({ draft, onChange }: { draft: Brief; onChange: (brief: Brie
       </Group>
 
       <div className="grid gap-5 lg:grid-cols-3">
-        <TextList
+        <PairList
           title={BUCKETS.confirmed}
-          hint="Things the client clearly stated."
+          hint="Things the client clearly stated, with their exact words."
           tone="success"
-          items={draft.confirmed}
-          onChange={(confirmed) => set({ confirmed })}
+          aLabel="Item"
+          bLabel="Exact quote from the client"
+          rows={draft.confirmed.map((c) => ({ a: c.item, b: c.quote }))}
+          onEdit={(i, row) => set({ confirmed: replaceAt(draft.confirmed, i, { item: row.a, quote: row.b }) })}
+          onRemove={(i) => set({ confirmed: removeAt(draft.confirmed, i) })}
+          onAdd={() => set({ confirmed: [...draft.confirmed, { item: "", quote: "" }] })}
         />
         <PairList
           title={BUCKETS.unclear}
@@ -361,7 +365,7 @@ export function EditableBrief({
           <div className="mt-5 rounded-2xl border border-border bg-card p-4 shadow-soft">{saveBar}</div>
         </>
       ) : (
-        <BriefView brief={brief} onToggleDeliverable={toggleDeliverable} />
+        <BriefView brief={brief} source={saved.idea} onToggleDeliverable={toggleDeliverable} />
       )}
     </div>
   );

@@ -134,12 +134,6 @@ function BriefPage() {
               </div>
             ) : null
           }
-          extra={
-            <details className="mt-4 rounded-xl border border-border bg-surface p-3.5 text-sm">
-              <summary className="cursor-pointer font-medium">Original client request</summary>
-              <p className="mt-2 whitespace-pre-wrap text-muted-foreground">{saved.idea}</p>
-            </details>
-          }
         />
       </div>
     </Shell>

@@ -7,7 +7,7 @@ import { SAMPLE_PROMPTS } from "@/lib/samples";
 import { cn } from "@/lib/utils";
 
 type Tone = "success" | "warning" | "danger";
-type Row = { label?: string; tone?: Tone; check?: boolean; text: string };
+type Row = { label?: string; tone?: Tone; check?: boolean; quote?: string; text: string };
 
 const LABEL_TONES: Record<Tone, string> = {
   success: "bg-success-soft text-success",
@@ -21,7 +21,12 @@ const TABS: { id: string; name: string; intro: string; rows: Row[] }[] = [
     name: "Sorted",
     intro: "Everything in the client's message, sorted into three buckets.",
     rows: [
-      { label: BUCKETS.confirmed, tone: "success", text: "The client runs a bakery and wants a website." },
+      {
+        label: BUCKETS.confirmed,
+        tone: "success",
+        text: "The client runs a bakery and wants a website.",
+        quote: "we need a website for our bakery",
+      },
       { label: BUCKETS.unclear, tone: "warning", text: "\"Maybe with online orders\": not decided yet." },
       { label: BUCKETS.unclear, tone: "warning", text: "\"Soon\" and \"budget is flexible\": no date or amount." },
       { label: BUCKETS.missing, tone: "danger", text: "Who supplies the photos, menu and logo." },
@@ -154,6 +159,11 @@ export function DemoPreview() {
                         />
                       ) : null}
                       {row.text}
+                      {row.quote ? (
+                        <span className="mt-1.5 block border-l-2 border-success/50 pl-2 text-muted-foreground italic">
+                          “{row.quote}”
+                        </span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

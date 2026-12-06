@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { briefSchema, briefToMarkdown, cleanBrief } from "@/lib/brief-schema";
+import { briefSchema, briefToMarkdown, cleanBrief, findQuote, verifyConfirmed } from "@/lib/brief-schema";
 
 const brief = briefSchema.parse({
   title: "Bakery website",
-  confirmed: ["The client runs a bakery"],
+  confirmed: [{ item: "The client runs a bakery", quote: "website for our bakery" }],
   unclear: [{ item: "Online orders", reason: "Client only said maybe" }],
   missing: [{ item: "Budget", reason: "No amount given" }],
   deliverables: [
@@ -44,11 +44,11 @@ describe("brief export", () => {
   it("drops rows left blank while editing", () => {
     const edited = cleanBrief({
       ...brief,
-      confirmed: ["The client runs a bakery", "  "],
+      confirmed: [...brief.confirmed, { item: "  ", quote: "" }],
       missing: [...brief.missing, { item: "", reason: "" }],
       deliverables: [...brief.deliverables, { text: " ", done: false }],
     });
-    expect(edited.confirmed).toEqual(["The client runs a bakery"]);
+    expect(edited.confirmed).toHaveLength(1);
     expect(edited.missing).toHaveLength(1);
     expect(edited.deliverables).toHaveLength(2);
   });
@@ -62,10 +62,52 @@ describe("brief export", () => {
       features: [{ name: "Class booking", description: "Book a class", priority: "Must have" }],
       clarificationQuestions: ["Which payment provider?"],
     });
-    expect(old.confirmed).toEqual(["Client has two gyms"]);
+    expect(old.confirmed).toEqual([{ item: "Client has two gyms", quote: "" }]);
     expect(old.missing).toEqual([{ item: "Launch date", reason: "Not given" }]);
     expect(old.unclear).toEqual([{ item: "Takes two weeks", reason: "No basis" }]);
     expect(old.deliverables).toEqual([{ text: "Class booking", done: false }]);
     expect(old.questions).toEqual(["Which payment provider?"]);
+  });
+});
+
+describe("confirmed quotes", () => {
+  const source =
+    "Hi, we need a website for our bakery. Something modern,\nmaybe with online orders. We want it soon, budget is flexible.";
+  const withConfirmed = (confirmed: { item: string; quote: string }[]) =>
+    briefSchema.parse({ title: "Bakery website", confirmed });
+
+  it("keeps a confirmed item whose quote is in the client's text word for word", () => {
+    const checked = verifyConfirmed(
+      withConfirmed([{ item: "They want a website", quote: "we need a website for our bakery" }]),
+      source,
+    );
+    expect(checked.confirmed).toHaveLength(1);
+    expect(checked.unclear).toHaveLength(0);
+  });
+
+  it("moves an item to Unclear when its quote is not in the client's text", () => {
+    const checked = verifyConfirmed(
+      withConfirmed([
+        { item: "They want a website", quote: "we need a website for our bakery" },
+        { item: "They want online orders", quote: "we need online orders" },
+        { item: "They want it modern", quote: "something modern" },
+        { item: "They have a flexible budget", quote: "" },
+      ]),
+      source,
+    );
+    expect(checked.confirmed.map((c) => c.item)).toEqual(["They want a website"]);
+    expect(checked.unclear.map((u) => u.item)).toEqual([
+      "They want online orders",
+      "They want it modern",
+      "They have a flexible budget",
+    ]);
+  });
+
+  it("finds where the quote sits so it can be highlighted, even across a line break", () => {
+    const range = findQuote(source, "Something modern, maybe with online orders");
+    expect(range && source.slice(range.start, range.end)).toBe(
+      "Something modern,\nmaybe with online orders",
+    );
+    expect(findQuote(source, "a mobile app")).toBeNull();
   });
 });

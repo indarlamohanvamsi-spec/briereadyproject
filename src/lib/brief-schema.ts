@@ -34,12 +34,18 @@ function fromLegacy(raw: unknown): unknown {
   };
 }
 
+/** Confirmed items saved before quotes existed were plain strings. */
+const confirmedItem = z.preprocess(
+  (v) => (typeof v === "string" ? { item: v, quote: "" } : v),
+  z.object({ item: text, quote: text.default("") }),
+);
+
 export const briefSchema = z.preprocess(
   fromLegacy,
   z.object({
     title: text.min(1),
     summary: text.default(""),
-    confirmed: list,
+    confirmed: z.array(confirmedItem).default([]),
     unclear: notes,
     missing: notes,
     deliverables: z.array(z.object({ text, done: z.boolean().catch(false) })).default([]),
@@ -55,12 +61,35 @@ export function cleanBrief(brief: Brief): Brief {
   return {
     ...brief,
     title: brief.title.trim(),
-    confirmed: keep(brief.confirmed),
+    confirmed: brief.confirmed.filter((c) => c.item.trim()),
     unclear: brief.unclear.filter((u) => u.item.trim()),
     missing: brief.missing.filter((m) => m.item.trim()),
     deliverables: brief.deliverables.filter((d) => d.text.trim()),
     questions: keep(brief.questions),
   };
+}
+
+/**
+ * Where a quote sits in the client's text, or null when it is not there word for word.
+ * Only spacing and line breaks may differ; words, punctuation and capitals must match.
+ */
+export function findQuote(source: string, quote: string): { start: number; end: number } | null {
+  const words = quote.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const pattern = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+  const match = new RegExp(pattern).exec(source);
+  return match ? { start: match.index, end: match.index + match[0].length } : null;
+}
+
+export const QUOTE_NOT_FOUND = "The quote for this could not be found word for word in the client's message.";
+
+/** Confirmed items whose quote is not in the client's text are moved to Unclear. */
+export function verifyConfirmed(brief: Brief, source: string): Brief {
+  const confirmed = brief.confirmed.filter((c) => findQuote(source, c.quote));
+  const moved = brief.confirmed
+    .filter((c) => !findQuote(source, c.quote))
+    .map((c) => ({ item: c.item, reason: QUOTE_NOT_FOUND }));
+  return moved.length ? { ...brief, confirmed, unclear: [...brief.unclear, ...moved] } : brief;
 }
 
 const BRIEF_MAX_CHARS = 60000;
@@ -106,7 +135,7 @@ export function briefToMarkdown(brief: Brief, idea?: string): string {
   const parts: string[] = [`# ${brief.title}`, ""];
   if (brief.summary) parts.push(brief.summary, "");
   if (idea) parts.push("## Client request", idea, "");
-  parts.push(`## ${BUCKETS.confirmed}`, bullets(brief.confirmed), "");
+  parts.push(`## ${BUCKETS.confirmed}`, bullets(brief.confirmed.map((c) => (c.quote ? `${c.item} (client wrote: "${c.quote}")` : c.item))), "");
   parts.push(`## ${BUCKETS.unclear}`, bullets(brief.unclear.map(noteLine)), "");
   parts.push(`## ${BUCKETS.missing}`, bullets(brief.missing.map(noteLine)), "");
   parts.push(

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
@@ -7,6 +7,7 @@ import {
   HelpCircle,
   Link2,
   ListChecks,
+  Mail,
   MessageCircleQuestion,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,6 +18,7 @@ import {
   DELIVERABLES_TITLE,
   QUESTIONS_TITLE,
   briefToMarkdown,
+  findQuote,
   type Brief,
 } from "@/lib/brief-schema";
 import { cn } from "@/lib/utils";
@@ -42,7 +44,7 @@ function Section({
   hint: string;
   icon: ReactNode;
   tone: Tone;
-  count: number;
+  count?: number;
   children: ReactNode;
 }) {
   const t = TONES[tone];
@@ -54,7 +56,9 @@ function Section({
       <div className={cn("flex items-center gap-2 px-5 py-3", t.chip)}>
         <span className="flex size-5 shrink-0 items-center justify-center [&_svg]:size-5">{icon}</span>
         <h3 className="min-w-0 flex-1 text-base font-semibold">{title}</h3>
-        <span className="rounded-full bg-card px-2 py-0.5 text-xs font-semibold">{count}</span>
+        {count === undefined ? null : (
+          <span className="rounded-full bg-card px-2 py-0.5 text-xs font-semibold">{count}</span>
+        )}
       </div>
       <div className="p-5 text-sm leading-relaxed">
         <p className="mb-3 text-xs text-muted-foreground">{hint}</p>
@@ -143,29 +147,103 @@ export function BriefActions({
   );
 }
 
+function SourceText({ source, quote }: { source: string; quote: string | null }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const markRef = useRef<HTMLElement>(null);
+  const range = quote ? findQuote(source, quote) : null;
+
+  useEffect(() => {
+    const box = boxRef.current;
+    const mark = markRef.current;
+    if (!box || !mark) return;
+    // Scroll only inside the box, so the page does not jump under the pointer.
+    box.scrollTop = mark.offsetTop - box.clientHeight / 2;
+  }, [range?.start, range?.end]);
+
+  return (
+    <div
+      ref={boxRef}
+      data-testid="client-request"
+      className="relative max-h-56 overflow-y-auto rounded-xl border border-dashed border-input bg-surface p-4 whitespace-pre-wrap"
+    >
+      {range ? (
+        <>
+          {source.slice(0, range.start)}
+          <mark
+            ref={markRef}
+            className="rounded bg-success-soft px-0.5 font-semibold text-success ring-2 ring-success/50"
+          >
+            {source.slice(range.start, range.end)}
+          </mark>
+          {source.slice(range.end)}
+        </>
+      ) : (
+        source
+      )}
+    </div>
+  );
+}
+
 export function BriefView({
   brief,
+  source,
   onToggleDeliverable,
 }: {
   brief: Brief;
+  source: string;
   onToggleDeliverable?: (index: number) => void;
 }) {
+  const [active, setActive] = useState<number | null>(null);
   const done = brief.deliverables.filter((d) => d.done).length;
+  const activeQuote = active === null ? null : (brief.confirmed[active]?.quote ?? null);
   return (
     <div className="space-y-5">
+      <Section
+        title="Original client request"
+        hint="Point at a Confirmed item to see the client's exact words highlighted here."
+        icon={<Mail />}
+        tone="brand"
+      >
+        <SourceText source={source} quote={activeQuote} />
+      </Section>
       <div className="grid gap-5 lg:grid-cols-3">
         <Section
           title={BUCKETS.confirmed}
-          hint="Things the client clearly stated."
+          hint="Things the client clearly stated, with their exact words."
           icon={<BadgeCheck />}
           tone="success"
           count={brief.confirmed.length}
         >
-          <Notes
-            items={brief.confirmed.map((item) => ({ item, reason: "" }))}
-            tone="success"
-            empty="Nothing was stated clearly enough to count as confirmed."
-          />
+          {brief.confirmed.length ? (
+            <ul className="-mx-2 space-y-1">
+              {brief.confirmed.map((c, i) => (
+                <li
+                  key={i}
+                  tabIndex={0}
+                  onMouseEnter={() => setActive(i)}
+                  onMouseLeave={() => setActive((a) => (a === i ? null : a))}
+                  onFocus={() => setActive(i)}
+                  onBlur={() => setActive((a) => (a === i ? null : a))}
+                  className={cn(
+                    "flex gap-2.5 rounded-lg px-2 py-1.5 outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-success/50",
+                    active === i && "bg-success-soft",
+                  )}
+                >
+                  <span className={cn("mt-2 size-1.5 shrink-0 rounded-full", TONES.success.dot)} />
+                  <div className="min-w-0">
+                    <p className="font-medium">{c.item}</p>
+                    {c.quote ? (
+                      <blockquote className="mt-1 border-l-2 border-success/50 pl-2 text-muted-foreground italic">
+                        “{c.quote}”
+                      </blockquote>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">Nothing was stated clearly enough to count as confirmed.</p>
+          )}
         </Section>
         <Section
           title={BUCKETS.unclear}
