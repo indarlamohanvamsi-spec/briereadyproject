@@ -1,0 +1,1 @@
+ALTER TABLE public.briefs ADD COLUMN source_name text, ADD COLUMN validation jsonb;

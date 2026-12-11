@@ -21,9 +21,11 @@ export type Database = {
           id: string
           idea: string
           project_type: string | null
+          source_name: string | null
           team_size: string | null
           timeframe: string | null
           title: string
+          validation: Json | null
         }
         ComputedFields: never
         Insert: {
@@ -32,9 +34,11 @@ export type Database = {
           id?: string
           idea: string
           project_type?: string | null
+          source_name?: string | null
           team_size?: string | null
           timeframe?: string | null
           title: string
+          validation?: Json | null
         }
         Update: {
           brief?: NonNullable<Json>
@@ -42,9 +46,11 @@ export type Database = {
           id?: string
           idea?: string
           project_type?: string | null
+          source_name?: string | null
           team_size?: string | null
           timeframe?: string | null
           title?: string
+          validation?: Json | null
         }
         Relationships: []
       }

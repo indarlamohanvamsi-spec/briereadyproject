@@ -8,6 +8,13 @@
       "when": 1796480608406,
       "tag": "0000_create_briefs",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796975796588,
+      "tag": "0001_add_brief_source_name_and_validation",
+      "breakpoints": true
     }
   ]
 }

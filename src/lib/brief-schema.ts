@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Validation } from "./evidence";
 
 const text = z.string().trim();
 const list = z.array(text).default([]);
@@ -144,6 +145,8 @@ export type UpdateResult = { ok: true; brief: Brief } | { ok: false; error: stri
 
 export const IDEA_MIN = 15;
 export const IDEA_MAX = 5000;
+/** Uploaded documents may be much longer than a pasted message. */
+export const DOC_MAX = 60000;
 
 export type RequestCheck = { ok: true } | { ok: false; kind: "empty" | "short" | "long"; message: string };
 
@@ -175,12 +178,16 @@ export function checkRequest(value: string): RequestCheck {
   return { ok: true };
 }
 
-export const ideaInputSchema = z.object({
-  idea: z.string().trim().min(IDEA_MIN).max(IDEA_MAX),
-  projectType: z.string().trim().max(60).optional(),
-  timeframe: z.string().trim().max(60).optional(),
-  teamSize: z.string().trim().max(60).optional(),
-});
+export const ideaInputSchema = z
+  .object({
+    idea: z.string().trim().min(IDEA_MIN).max(DOC_MAX),
+    /** File name of an uploaded document; pasted text has none and keeps the shorter limit. */
+    sourceName: z.string().trim().min(1).max(120).optional(),
+    projectType: z.string().trim().max(60).optional(),
+    timeframe: z.string().trim().max(60).optional(),
+    teamSize: z.string().trim().max(60).optional(),
+  })
+  .refine((d) => d.sourceName !== undefined || d.idea.length <= IDEA_MAX, "Request is too long");
 
 export type IdeaInput = z.infer<typeof ideaInputSchema>;
 
@@ -192,6 +199,8 @@ export type SavedBrief = {
   teamSize: string | null;
   createdAt: string;
   brief: Brief;
+  sourceName: string | null;
+  validation: Validation | null;
 };
 
 export type GenerateResult = { ok: true; saved: SavedBrief } | { ok: false; error: string };
