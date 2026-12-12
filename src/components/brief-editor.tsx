@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Check, Loader2, TriangleAlert } from "lucide-react";
 import { BriefActions, BriefView, InlineText } from "@/components/brief-view";
+import { EvidenceDashboard } from "@/components/evidence-dashboard";
 import { Button } from "@/components/ui/button";
 import { cleanBrief, type Brief, type SavedBrief } from "@/lib/brief-schema";
 import { updateBriefFn } from "@/lib/briefs.functions";
@@ -149,6 +150,7 @@ export function EditableBrief({
           Click any text to change it. Use the arrows on an item to move it, or the bin to delete it.
         </p>
       </div>
+      <EvidenceDashboard saved={saved} brief={brief} onChange={change} />
       <BriefView brief={brief} source={saved.idea} onChange={change} />
     </div>
   );
