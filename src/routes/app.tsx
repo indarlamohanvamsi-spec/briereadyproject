@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertCircle, FileText, Loader2, RotateCw, Sparkles, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  FileText,
+  Loader2,
+  RotateCw,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { EditableBrief } from "@/components/brief-editor";
 import { SiteFooter, SiteHeader } from "@/components/site-header";
 import { Button } from "@/components/ui/button";
@@ -11,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { IDEA_MAX, checkRequest, type SavedBrief } from "@/lib/brief-schema";
 import { generateBriefFn } from "@/lib/briefs.functions";
+import { readDocument, type LoadedDocument } from "@/lib/read-document";
 import { addRecent, readRecent, removeRecent, type RecentBrief } from "@/lib/recent-briefs";
 import { PROJECT_TYPES, SAMPLE_PROMPTS } from "@/lib/samples";
 import { cn } from "@/lib/utils";
@@ -51,6 +61,22 @@ function Workspace() {
   const [recent, setRecent] = useState<RecentBrief[]>([]);
   const [origin, setOrigin] = useState("");
   const resultRef = useRef<HTMLDivElement>(null);
+  const [doc, setDoc] = useState<LoadedDocument | null>(null);
+  const [reading, setReading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function loadFile(file: File | undefined) {
+    if (!file || reading || mutation.isPending) return;
+    setReading(true);
+    setInputMessage(null);
+    try {
+      const res = await readDocument(file);
+      if (res.ok) setDoc(res.document);
+      else setInputMessage(res.message);
+    } finally {
+      setReading(false);
+    }
+  }
 
   useEffect(() => {
     setRecent(readRecent());
@@ -63,7 +89,9 @@ function Workspace() {
     onMutate: () => {
       setInputMessage(null);
       setFailure(null);
-      requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      requestAnimationFrame(() =>
+        resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
     },
     onSuccess: (res) => {
       if (!res.ok) {
@@ -72,12 +100,20 @@ function Workspace() {
       }
       setResult(res.saved);
       setRecent(
-        addRecent({ id: res.saved.id, title: res.saved.brief.title, createdAt: res.saved.createdAt }),
+        addRecent({
+          id: res.saved.id,
+          title: res.saved.brief.title,
+          createdAt: res.saved.createdAt,
+        }),
       );
-      requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      requestAnimationFrame(() =>
+        resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
     },
     onError: () => {
-      setFailure("Something went wrong while writing your brief. Your text is still here, so you can try again.");
+      setFailure(
+        "Something went wrong while writing your brief. Your text is still here, so you can try again.",
+      );
     },
   });
 
@@ -87,15 +123,16 @@ function Workspace() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (mutation.isPending) return;
-    if (!check.ok) {
+    if (mutation.isPending || reading) return;
+    if (!doc && !check.ok) {
       setInputMessage(check.message);
       ideaRef.current?.focus();
       return;
     }
     mutation.mutate({
       data: {
-        idea: idea.trim(),
+        idea: doc ? doc.text : idea.trim(),
+        ...(doc ? { sourceName: doc.name } : {}),
         ...(projectType ? { projectType } : {}),
         ...(timeframe.trim() ? { timeframe: timeframe.trim() } : {}),
         ...(teamSize.trim() ? { teamSize: teamSize.trim() } : {}),
@@ -106,6 +143,7 @@ function Workspace() {
   function useSample(i: number) {
     const s = SAMPLE_PROMPTS[i];
     if (!s) return;
+    setDoc(null);
     setIdea(s.idea);
     setProjectType(s.projectType);
     setTimeframe(s.timeframe);
@@ -129,34 +167,91 @@ function Workspace() {
             onSubmit={submit}
             className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-7"
           >
-            <Label htmlFor="idea" className="text-base font-semibold">
-              Client's project request
-            </Label>
-            <Textarea
-              id="idea"
-              value={idea}
-              ref={ideaRef}
-              onChange={(e) => {
-                setIdea(e.target.value);
-                setInputMessage(null);
+            {doc ? (
+              <div className="flex items-center gap-3 rounded-xl border border-border bg-background p-4">
+                <FileText className="size-5 shrink-0 text-primary" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{doc.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {doc.pages} {doc.pages === 1 ? "page" : "pages"} ·{" "}
+                    {doc.text.length.toLocaleString("en-US")} characters
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Remove document"
+                  disabled={mutation.isPending}
+                  onClick={() => setDoc(null)}
+                >
+                  <X />
+                </Button>
+              </div>
+            ) : (
+              <>
+                <Label htmlFor="idea" className="text-base font-semibold">
+                  Client's project request
+                </Label>
+                <Textarea
+                  id="idea"
+                  value={idea}
+                  ref={ideaRef}
+                  onChange={(e) => {
+                    setIdea(e.target.value);
+                    setInputMessage(null);
+                  }}
+                  aria-invalid={tooLong || inputMessage !== null}
+                  rows={9}
+                  placeholder="e.g. Hi, we need a website for our bakery. Something modern, maybe with online orders..."
+                  className="mt-2 resize-y text-base"
+                />
+                <div className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground">
+                  <span>
+                    {check.ok
+                      ? "Looks good."
+                      : check.kind === "long"
+                        ? "Too long. Trim it down to the parts about the project."
+                        : check.kind === "short"
+                          ? "Keep going, a few more words and we can start."
+                          : "Paste the message exactly as the client sent it."}
+                  </span>
+                  <span className={cn("shrink-0", tooLong && "font-semibold text-destructive")}>
+                    {idea.trim().length.toLocaleString("en-US")}/{IDEA_MAX.toLocaleString("en-US")}
+                  </span>
+                </div>
+              </>
+            )}
+
+            <div
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                void loadFile(e.dataTransfer.files[0]);
               }}
-              aria-invalid={tooLong || inputMessage !== null}
-              rows={9}
-              placeholder="e.g. Hi, we need a website for our bakery. Something modern, maybe with online orders..."
-              className="mt-2 resize-y text-base"
-            />
-            <div className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground">
-              <span>
-                {check.ok
-                  ? "Looks good."
-                  : check.kind === "long"
-                    ? "Too long. Trim it down to the parts about the project."
-                    : check.kind === "short"
-                      ? "Keep going, a few more words and we can start."
-                      : "Paste the message exactly as the client sent it."}
-              </span>
-              <span className={cn("shrink-0", tooLong && "font-semibold text-destructive")}>
-                {idea.trim().length.toLocaleString("en-US")}/{IDEA_MAX.toLocaleString("en-US")}
+              className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-input p-4"
+            >
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
+                className="hidden"
+                onChange={(e) => {
+                  void loadFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={reading || mutation.isPending}
+                onClick={() => fileRef.current?.click()}
+              >
+                {reading ? <Loader2 className="animate-spin" /> : <Upload />}
+                {reading ? "Reading…" : doc ? "Replace document" : "Upload document"}
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                Or drop a file here. PDF, TXT or MD, up to 15 MB.
               </span>
             </div>
 
@@ -244,7 +339,7 @@ function Workspace() {
                 type="submit"
                 variant="brand"
                 size="lg"
-                disabled={mutation.isPending}
+                disabled={mutation.isPending || reading}
                 className="h-12 px-7 text-base"
               >
                 {mutation.isPending ? (
@@ -262,6 +357,7 @@ function Workspace() {
                 variant="ghost"
                 disabled={mutation.isPending}
                 onClick={() => {
+                  setDoc(null);
                   setIdea("");
                   setProjectType("");
                   setTimeframe("");
@@ -317,8 +413,8 @@ function Workspace() {
               <Loader2 className="mx-auto size-7 animate-spin text-primary" />
               <p className="mt-3 font-semibold">Reading the client's request…</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Sorting what's confirmed, unclear and missing, and flagging risky wording. This usually takes
-                10 to 30 seconds.
+                Sorting what's confirmed, unclear and missing, and flagging risky wording. This
+                usually takes 10 to 30 seconds.
               </p>
               <div className="mx-auto mt-6 max-w-xl space-y-3">
                 <div className="h-3 animate-pulse rounded-full bg-muted" />
@@ -353,7 +449,9 @@ function Workspace() {
                 {...(origin ? { shareUrl: `${origin}/brief/${result.id}` } : {})}
                 onSaved={(brief) => {
                   setResult({ ...result, brief });
-                  setRecent(addRecent({ id: result.id, title: brief.title, createdAt: result.createdAt }));
+                  setRecent(
+                    addRecent({ id: result.id, title: brief.title, createdAt: result.createdAt }),
+                  );
                 }}
               />
             </div>
