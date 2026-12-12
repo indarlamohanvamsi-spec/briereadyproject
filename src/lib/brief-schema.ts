@@ -3,7 +3,27 @@ import type { Validation } from "./evidence";
 
 const text = z.string().trim();
 const list = z.array(text).default([]);
-const notes = z.array(z.object({ item: text, reason: text.default("") })).default([]);
+/** "suggestion" says what to ask, provide or look into next; it never states a fact. */
+const notes = z.array(z.object({ item: text, reason: text.default(""), suggestion: text.default("") })).default([]);
+
+export const TASK_CATEGORIES = {
+  documentation: "Documentation",
+  development: "Project Development",
+  presentation: "Presentation",
+  submission: "Submission Requirements",
+  other: "Other",
+} as const;
+export type TaskCategory = keyof typeof TASK_CATEGORIES;
+const CATEGORY_KEYS = Object.keys(TASK_CATEGORIES) as [TaskCategory, ...TaskCategory[]];
+
+/** "detail" holds a deadline, format or hand-over rule only when the source states one. */
+const deliverable = z.object({
+  text,
+  done: z.boolean().catch(false),
+  category: z.enum(CATEGORY_KEYS).catch("other"),
+  detail: text.catch(""),
+});
+export type Deliverable = z.infer<typeof deliverable>;
 
 export const BUCKETS = { confirmed: "Confirmed", unclear: "Unclear", missing: "Missing" } as const;
 export const DELIVERABLES_TITLE = "Deliverables checklist";
@@ -51,7 +71,7 @@ export const briefSchema = z.preprocess(
     unclear: notes,
     missing: notes,
     riskFlags: z.array(z.object({ phrase: text, why: text.default("") })).default([]),
-    deliverables: z.array(z.object({ text, done: z.boolean().catch(false) })).default([]),
+    deliverables: z.array(deliverable).default([]),
     questions: list,
   }),
 );
@@ -87,12 +107,14 @@ export function findQuote(source: string, quote: string): { start: number; end: 
 
 export const QUOTE_NOT_FOUND = "The quote for this could not be found word for word in the client's message.";
 
+export const QUOTE_NEXT_STEP = "Ask the client to confirm this in writing.";
+
 /** Confirmed items whose quote is not in the client's text are moved to Unclear. */
 export function verifyConfirmed(brief: Brief, source: string): Brief {
   const confirmed = brief.confirmed.filter((c) => findQuote(source, c.quote));
   const moved = brief.confirmed
     .filter((c) => !findQuote(source, c.quote))
-    .map((c) => ({ item: c.item, reason: QUOTE_NOT_FOUND }));
+    .map((c) => ({ item: c.item, reason: QUOTE_NOT_FOUND, suggestion: QUOTE_NEXT_STEP }));
   return moved.length ? { ...brief, confirmed, unclear: [...brief.unclear, ...moved] } : brief;
 }
 
@@ -120,9 +142,33 @@ export function moveItem(brief: Brief, from: Bucket, index: number, to: Bucket):
     const quote = "quote" in row ? row.quote : (QUOTE_NOTE.exec(row.reason)?.[1] ?? "");
     next.confirmed = [...next.confirmed, { item: row.item, quote }];
   } else {
-    next[to] = [...next[to], { item: row.item, reason: note }];
+    next[to] = [...next[to], { item: row.item, reason: note, suggestion: "suggestion" in row ? row.suggestion : "" }];
   }
   return next;
+}
+
+export type ChecklistProgress = { total: number; completed: number; pending: number; percent: number };
+
+/** Progress over the tasks that have text; blank rows still being typed do not count. */
+export function checklistProgress(brief: Brief): ChecklistProgress {
+  const tasks = brief.deliverables.filter((d) => d.text.trim());
+  const completed = tasks.filter((d) => d.done).length;
+  return {
+    total: tasks.length,
+    completed,
+    pending: tasks.length - completed,
+    percent: tasks.length ? Math.round((completed / tasks.length) * 100) : 0,
+  };
+}
+
+export type TaskGroup = { category: TaskCategory; tasks: { index: number; task: Deliverable }[] };
+
+/** Tasks grouped by category in a fixed order; each keeps its position in the brief so it can be edited. */
+export function groupDeliverables(brief: Brief): TaskGroup[] {
+  return CATEGORY_KEYS.map((category) => ({
+    category,
+    tasks: brief.deliverables.map((task, index) => ({ index, task })).filter((t) => t.task.category === category),
+  })).filter((g) => g.tasks.length);
 }
 
 /** The client questions as a numbered list, ready to paste into an email or message. */
@@ -209,7 +255,8 @@ function bullets(items: string[]): string {
   return items.length ? items.map((i) => `- ${i}`).join("\n") : "- None";
 }
 
-const noteLine = (n: { item: string; reason: string }) => (n.reason ? `${n.item}: ${n.reason}` : n.item);
+const noteLine = (n: { item: string; reason: string; suggestion: string }) =>
+  (n.reason ? `${n.item}: ${n.reason}` : n.item) + (n.suggestion ? ` Next step: ${n.suggestion}` : "");
 
 export function briefToMarkdown(brief: Brief, idea?: string): string {
   const parts: string[] = [`# ${brief.title}`, ""];
@@ -226,7 +273,9 @@ export function briefToMarkdown(brief: Brief, idea?: string): string {
   parts.push(
     `## ${DELIVERABLES_TITLE}`,
     brief.deliverables.length
-      ? brief.deliverables.map((d) => `- [${d.done ? "x" : " "}] ${d.text}`).join("\n")
+      ? brief.deliverables
+          .map((d) => `- [${d.done ? "x" : " "}] ${d.text}${d.detail ? ` (${d.detail})` : ""}`)
+          .join("\n")
       : "- None",
     "",
   );

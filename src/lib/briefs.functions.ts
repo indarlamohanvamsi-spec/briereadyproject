@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { briefUpdateSchema, ideaInputSchema } from "./brief-schema";
-import { createBrief, fetchBrief, updateBrief, validateBrief } from "./briefs.server";
+import { createBrief, fetchBrief, reanalyzeBrief, updateBrief, validateBrief } from "./briefs.server";
 import { validationModeSchema } from "./evidence";
 
 export const generateBriefFn = createServerFn({ method: "POST" })
@@ -15,6 +15,10 @@ export const getBriefFn = createServerFn({ method: "GET" })
 export const updateBriefFn = createServerFn({ method: "POST" })
   .inputValidator((d) => briefUpdateSchema.parse(d))
   .handler(async ({ data }) => updateBrief(data.id, data.brief));
+
+export const reanalyzeBriefFn = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ id: z.uuid() }).parse(d))
+  .handler(async ({ data }) => reanalyzeBrief(data.id));
 
 export const validateBriefFn = createServerFn({ method: "POST" })
   .inputValidator((d) => briefUpdateSchema.extend({ mode: validationModeSchema }).parse(d))
