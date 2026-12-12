@@ -6,7 +6,7 @@ import { BriefActions, BriefView, InlineText } from "@/components/brief-view";
 import { EvidenceDashboard } from "@/components/evidence-dashboard";
 import { Button } from "@/components/ui/button";
 import { cleanBrief, type Brief, type SavedBrief } from "@/lib/brief-schema";
-import { updateBriefFn } from "@/lib/briefs.functions";
+import { reanalyzeBriefFn, updateBriefFn } from "@/lib/briefs.functions";
 
 const SAVE_DELAY_MS = 700;
 const UNTITLED = "Untitled brief";
@@ -35,7 +35,9 @@ function useAutosave(id: string, onSaved?: (brief: Brief) => void) {
     busy.current = true;
     try {
       const cleaned = cleanBrief(next);
-      const res = await mutateAsync({ data: { id, brief: { ...cleaned, title: cleaned.title || UNTITLED } } });
+      const res = await mutateAsync({
+        data: { id, brief: { ...cleaned, title: cleaned.title || UNTITLED } },
+      });
       if (!res.ok) throw new Error(res.error);
       savedRef.current?.(res.brief);
     } catch {
@@ -68,7 +70,10 @@ function useAutosave(id: string, onSaved?: (brief: Brief) => void) {
 function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
   if (state === "error") {
     return (
-      <p role="status" className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive">
+      <p
+        role="status"
+        className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive"
+      >
         <TriangleAlert className="size-4" /> Your last change could not be saved.
         <Button variant="outline" size="sm" onClick={onRetry}>
           Try again
@@ -111,6 +116,21 @@ export function EditableBrief({
   const [brief, setBrief] = useState(saved.brief);
   const { state, queue, retry } = useAutosave(saved.id, onSaved);
 
+  const reanalyze = useServerFn(reanalyzeBriefFn);
+  const again = useMutation({
+    mutationFn: () => reanalyze({ data: { id: saved.id } }),
+    // Loading the saved page shows the new analysis everywhere.
+    onSuccess: (res) => {
+      if (res.ok) window.location.assign(`/brief/${saved.id}`);
+    },
+  });
+  const againError =
+    again.data && !again.data.ok
+      ? again.data.error
+      : again.error
+        ? "Re-analysis failed. Please try again."
+        : "";
+
   function change(next: Brief) {
     setBrief(next);
     queue(next);
@@ -122,7 +142,9 @@ export function EditableBrief({
         <p className="text-xs font-semibold tracking-wide text-primary uppercase">{label}</p>
         <Heading
           className={
-            Heading === "h1" ? "mt-1 text-3xl font-bold sm:text-4xl" : "mt-1 text-2xl font-bold sm:text-3xl"
+            Heading === "h1"
+              ? "mt-1 text-3xl font-bold sm:text-4xl"
+              : "mt-1 text-2xl font-bold sm:text-3xl"
           }
         >
           <InlineText
@@ -145,9 +167,30 @@ export function EditableBrief({
         <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <BriefActions brief={brief} idea={saved.idea} {...(shareUrl ? { shareUrl } : {})} />
           <SaveStatus state={state} onRetry={() => void retry()} />
+          <Button
+            variant="outline"
+            disabled={again.isPending || state !== "saved"}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Re-analyze the original request? Your edits and ticks will be replaced.",
+                )
+              )
+                again.mutate();
+            }}
+          >
+            {again.isPending ? <Loader2 className="animate-spin" /> : null}
+            {again.isPending ? "Re-analyzing…" : "Re-analyze"}
+          </Button>
         </div>
+        {againError ? (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            {againError}
+          </p>
+        ) : null}
         <p className="mt-3 text-xs text-muted-foreground">
-          Click any text to change it. Use the arrows on an item to move it, or the bin to delete it.
+          Click any text to change it. Use the arrows on an item to move it, or the bin to delete
+          it.
         </p>
       </div>
       <EvidenceDashboard saved={saved} brief={brief} onChange={change} />
