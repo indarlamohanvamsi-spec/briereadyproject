@@ -1,157 +1,302 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, Loader2, TriangleAlert } from "lucide-react";
-import { BriefActions, BriefView, InlineText } from "@/components/brief-view";
-import { EvidenceDashboard } from "@/components/evidence-dashboard";
 import { Button } from "@/components/ui/button";
-import { cleanBrief, type Brief, type SavedBrief } from "@/lib/brief-schema";
-import { updateBriefFn } from "@/lib/briefs.functions";
+import { Textarea } from "@/components/ui/textarea";
+import { cleanBrief, findQuote, type Brief, type SavedBrief } from "@/lib/brief-schema";
+import { validateBriefFn } from "@/lib/briefs.functions";
+import {
+  PAGE_BREAK,
+  STATEMENT_SECTIONS,
+  STATUSES,
+  editStatement,
+  evidenceRows,
+  evidenceStats,
+  removeStatement,
+  statementKey,
+  type EvidenceRow,
+  type ValidationMode,
+} from "@/lib/evidence";
 
-const SAVE_DELAY_MS = 700;
-const UNTITLED = "Untitled brief";
+const label = (r: EvidenceRow) => (r.result ? STATUSES[r.result.status] : "Not checked");
 
-type SaveState = "saved" | "saving" | "error";
-
-/**
- * Saves the latest edit a moment after typing stops. Saves run one at a time and always send the
- * newest brief, so a slow earlier save can never overwrite a later one.
- */
-function useAutosave(id: string, onSaved?: (brief: Brief) => void) {
-  const update = useServerFn(updateBriefFn);
-  const { mutateAsync } = useMutation({ mutationFn: update });
-  const [state, setState] = useState<SaveState>("saved");
-  const pending = useRef<Brief | null>(null);
-  const busy = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const savedRef = useRef(onSaved);
-  savedRef.current = onSaved;
-
-  const flush = useCallback(async () => {
-    clearTimeout(timer.current);
-    const next = pending.current;
-    if (busy.current || !next) return;
-    pending.current = null;
-    busy.current = true;
-    try {
-      const cleaned = cleanBrief(next);
-      const res = await mutateAsync({ data: { id, brief: { ...cleaned, title: cleaned.title || UNTITLED } } });
-      if (!res.ok) throw new Error(res.error);
-      savedRef.current?.(res.brief);
-    } catch {
-      pending.current ??= next;
-      busy.current = false;
-      setState("error");
-      return;
-    }
-    busy.current = false;
-    if (pending.current) void flush();
-    else setState("saved");
-  }, [id, mutateAsync]);
-
-  const queue = useCallback(
-    (brief: Brief) => {
-      pending.current = brief;
-      setState("saving");
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
-    },
-    [flush],
-  );
-
-  // Leaving the page must not drop an edit that is still waiting to be saved.
-  useEffect(() => () => void flush(), [flush]);
-
-  return { state, queue, retry: flush };
+function findIssues(row: EvidenceRow, all: EvidenceRow[]): string[] {
+  const issues: string[] = [];
+  if (!row.result) issues.push("Not checked yet, or edited since the last check");
+  if (row.result?.status === "unsupported") issues.push("No supporting evidence");
+  if (row.result?.status === "partial") issues.push("Only partly supported");
+  const quote = row.result?.quote ?? "";
+  const numbers = row.statement.text.match(/\d+(?:[.,]\d+)*/g) ?? [];
+  if (quote && numbers.some((n) => !quote.includes(n)))
+    issues.push("Number is missing from the quote");
+  const text = row.statement.text.toLowerCase();
+  if (all.filter((r) => r.statement.text.toLowerCase() === text).length > 1)
+    issues.push("Duplicate claim");
+  return issues;
 }
 
-function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
-  if (state === "error") {
-    return (
-      <p role="status" className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive">
-        <TriangleAlert className="size-4" /> Your last change could not be saved.
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          Try again
-        </Button>
-      </p>
-    );
-  }
-  return (
-    <p role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
-      {state === "saving" ? (
-        <>
-          <Loader2 className="size-4 animate-spin" /> Saving…
-        </>
-      ) : (
-        <>
-          <Check className="size-4 text-success" /> All changes saved
-        </>
-      )}
-    </p>
-  );
-}
-
-export function EditableBrief({
+export function EvidenceDashboard({
   saved,
-  label,
-  heading: Heading,
-  shareUrl,
-  meta,
-  extra,
-  onSaved,
+  brief,
+  onChange,
 }: {
   saved: SavedBrief;
-  label: string;
-  heading: "h1" | "h2";
-  shareUrl?: string;
-  meta?: ReactNode;
-  extra?: ReactNode;
-  onSaved?: (brief: Brief) => void;
+  brief: Brief;
+  onChange: (brief: Brief) => void;
 }) {
-  const [brief, setBrief] = useState(saved.brief);
-  const { state, queue, retry } = useAutosave(saved.id, onSaved);
+  const [validation, setValidation] = useState(saved.validation);
+  const [filter, setFilter] = useState("All");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [approved, setApproved] = useState<string[]>([]);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const storageKey = `evidence-approved:${saved.id}`;
 
-  function change(next: Brief) {
-    setBrief(next);
-    queue(next);
+  useEffect(() => {
+    try {
+      setApproved(JSON.parse(localStorage.getItem(storageKey) ?? "[]"));
+    } catch {
+      setApproved([]);
+    }
+  }, [storageKey]);
+
+  const validate = useServerFn(validateBriefFn);
+  const run = useMutation({
+    mutationFn: (mode: ValidationMode) => {
+      const clean = cleanBrief(brief);
+      return validate({
+        data: { id: saved.id, brief: { ...clean, title: clean.title || "Untitled brief" }, mode },
+      });
+    },
+    onMutate: () => setError(""),
+    onSuccess: (res) => (res.ok ? setValidation(res.validation) : setError(res.error)),
+    onError: () => setError("The check failed. Please try again."),
+  });
+
+  const rows = evidenceRows(brief, validation, saved.idea);
+  const stats = evidenceStats(rows);
+  const issues = rows.map((r) => findIssues(r, rows));
+  const shown = rows.filter((r) => filter === "All" || label(r) === filter);
+  const current = rows.find((r) => statementKey(r.statement) === selected);
+  const quote = current?.result?.quote ?? "";
+  const range = quote ? findQuote(saved.idea, quote) : null;
+  const clip = (from: number, to: number) =>
+    saved.idea.slice(from, to).replaceAll(PAGE_BREAK, "\n");
+
+  function toggleApprove(key: string) {
+    const next = approved.includes(key) ? approved.filter((k) => k !== key) : [...approved, key];
+    setApproved(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // Storage can be blocked; approvals then last until the page is closed.
+    }
   }
 
+  function download() {
+    const report = [
+      `# Validation report: ${brief.title}`,
+      `Last checked: ${validation ? new Date(validation.checkedAt).toLocaleString() : "never"}`,
+      `Coverage: ${stats.coverage}% | Verified: ${stats.verified} | Partial: ${stats.partial} | Unsupported: ${stats.unsupported} | Not checked: ${stats.unchecked}`,
+      ...rows.map((r, i) =>
+        [
+          `\n## ${i + 1}. ${r.statement.text}`,
+          `Status: ${label(r)}${approved.includes(statementKey(r.statement)) ? " (approved by reviewer)" : ""}`,
+          r.result?.quote
+            ? `Evidence: "${r.result.quote}"${r.page ? ` (page ${r.page})` : ""}`
+            : "",
+          r.result?.explanation ?? "",
+          issues[i]?.length ? `Issues: ${issues[i].join("; ")}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      ),
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([report], { type: "text/markdown" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "validation-report.md";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const cards = [
+    ["Coverage", `${stats.coverage}%`],
+    ["Verified", stats.verified],
+    ["Partial", stats.partial],
+    ["Unsupported", stats.unsupported],
+    ["Not checked", stats.unchecked],
+    ["With issues", issues.filter((i) => i.length).length],
+  ];
+
   return (
-    <div>
-      <div className="mb-5 rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-7">
-        <p className="text-xs font-semibold tracking-wide text-primary uppercase">{label}</p>
-        <Heading
-          className={
-            Heading === "h1" ? "mt-1 text-3xl font-bold sm:text-4xl" : "mt-1 text-2xl font-bold sm:text-3xl"
-          }
+    <section className="mb-5 rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-7">
+      <h2 className="text-xl font-bold">Evidence Validator</h2>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="brand" disabled={run.isPending} onClick={() => run.mutate("all")}>
+          {run.isPending ? "Checking…" : "Check all claims"}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={run.isPending || !stats.unchecked}
+          onClick={() => run.mutate("unchecked")}
         >
-          <InlineText
-            label="Brief title"
-            placeholder={UNTITLED}
-            className="-mx-1.5"
-            value={brief.title}
-            onChange={(title) => change({ ...brief, title })}
-          />
-        </Heading>
-        {meta}
-        <InlineText
-          label="Brief summary"
-          placeholder="Add a short summary"
-          className="mt-3 -mx-1.5 max-w-3xl text-muted-foreground"
-          value={brief.summary}
-          onChange={(summary) => change({ ...brief, summary })}
-        />
-        {extra}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-          <BriefActions brief={brief} idea={saved.idea} {...(shareUrl ? { shareUrl } : {})} />
-          <SaveStatus state={state} onRetry={() => void retry()} />
-        </div>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Click any text to change it. Use the arrows on an item to move it, or the bin to delete it.
-        </p>
+          Check new and edited
+        </Button>
+        <Button variant="outline" onClick={download}>
+          Download report
+        </Button>
       </div>
-      <EvidenceDashboard saved={saved} brief={brief} onChange={change} />
-      <BriefView brief={brief} source={saved.idea} onChange={change} />
-    </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-6">
+        {cards.map(([name, value]) => (
+          <div key={name} className="rounded-xl border border-border p-3">
+            <p className="text-2xl font-bold">{value}</p>
+            <p className="text-xs text-muted-foreground">{name}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {["All", ...Object.values(STATUSES), "Not checked"].map((f) => (
+          <Button
+            key={f}
+            size="sm"
+            variant={filter === f ? "default" : "ghost"}
+            onClick={() => setFilter(f)}
+          >
+            {f}
+          </Button>
+        ))}
+      </div>
+
+      <div className="mt-2 max-h-96 overflow-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-border">
+              <th className="p-2">Claim</th>
+              <th className="p-2">Section</th>
+              <th className="p-2">Status</th>
+              <th className="p-2">Issues</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => {
+              const key = statementKey(r.statement);
+              return (
+                <tr
+                  key={`${key}:${r.statement.index}`}
+                  className={`border-b border-border align-top ${key === selected ? "bg-secondary" : ""}`}
+                >
+                  <td className="p-2">
+                    <button
+                      type="button"
+                      className="text-left underline-offset-2 hover:underline"
+                      onClick={() => {
+                        setSelected(key);
+                        setDraft(null);
+                      }}
+                    >
+                      {r.statement.text}
+                    </button>
+                  </td>
+                  <td className="p-2">{STATEMENT_SECTIONS[r.statement.section]}</td>
+                  <td className="p-2">
+                    {label(r)}
+                    {approved.includes(key) ? " ✓" : ""}
+                  </td>
+                  <td className="p-2">{issues[rows.indexOf(r)]?.join(", ") || "None"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {current && selected ? (
+        <div className="mt-4 rounded-xl border border-border p-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <h3 className="font-semibold">Claim</h3>
+              {draft === null ? (
+                <p className="mt-1 text-sm">{current.statement.text}</p>
+              ) : (
+                <Textarea
+                  className="mt-1"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+              )}
+              <p className="mt-2 text-sm text-muted-foreground">{current.result?.explanation}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{current.result?.suggestion}</p>
+            </div>
+            <div>
+              <h3 className="font-semibold">
+                Source evidence{current.page ? ` (page ${current.page})` : ""}
+              </h3>
+              {range ? (
+                <p className="mt-1 text-sm whitespace-pre-wrap">
+                  …{clip(Math.max(0, range.start - 150), range.start)}
+                  <mark>{clip(range.start, range.end)}</mark>
+                  {clip(range.end, range.end + 150)}…
+                </p>
+              ) : (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  No matching quote in the source.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {draft === null ? (
+              <>
+                <Button size="sm" onClick={() => toggleApprove(selected)}>
+                  {approved.includes(selected) ? "Undo approval" : "Approve"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDraft(current.statement.text)}
+                >
+                  Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => {
+                    onChange(removeStatement(brief, current.statement));
+                    setSelected(null);
+                  }}
+                >
+                  Remove
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  disabled={!draft.trim()}
+                  onClick={() => {
+                    onChange(editStatement(brief, current.statement, draft.trim()));
+                    setSelected(null);
+                    setDraft(null);
+                  }}
+                >
+                  Save
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
+                  Cancel
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }
