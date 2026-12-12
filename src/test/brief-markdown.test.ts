@@ -55,8 +55,8 @@ describe("brief export", () => {
     const edited = cleanBrief({
       ...brief,
       confirmed: [...brief.confirmed, { item: "  ", quote: "" }],
-      missing: [...brief.missing, { item: "", reason: "" }],
-      deliverables: [...brief.deliverables, { text: " ", done: false }],
+      missing: [...brief.missing, { item: "", reason: "", suggestion: "" }],
+      deliverables: [...brief.deliverables, { text: " ", done: false, category: "other" as const, detail: "" }],
     });
     expect(edited.confirmed).toHaveLength(1);
     expect(edited.missing).toHaveLength(1);
